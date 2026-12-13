@@ -1,0 +1,22 @@
+{
+  "name": "agrismart-neon-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "neon:init": "npx neon@latest init -y --org-id org-fragrant-fog-32445913 --project-id bold-night-95911139 --branch production --services postgres,auth,ai-gateway,object-storage,functions,realtime",
+    "neon:deploy": "npx neon@latest deploy"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@neon/config": "latest",
+    "@neondatabase/serverless": "^0.10.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vercel/node": "^4.0.0",
+    "typescript": "^5.7.3"
+  }
+}

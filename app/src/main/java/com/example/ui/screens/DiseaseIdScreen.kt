@@ -56,7 +56,7 @@ import com.example.data.ai.DiseaseAnalysisResult
 import com.example.data.local.AppLanguage
 import com.example.data.local.DiseaseReportEntity
 import com.example.data.local.ExpertReferralEntity
-import com.example.data.supabase.SupabaseConfig
+import com.example.data.neon.NeonConfig
 import com.example.i18n.AppStrings
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
@@ -102,7 +102,7 @@ fun DiseaseIdScreen(
     )
 
     fun readBase64Safe(uri: Uri?): String? {
-        if (uri == null || !SupabaseConfig.isConfigured()) return null
+        if (uri == null || !NeonConfig.isConfigured()) return null
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val bytes = stream.readBytes()
@@ -125,10 +125,10 @@ fun DiseaseIdScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!SupabaseConfig.isConfigured()) {
+            if (!NeonConfig.isConfigured()) {
                 item {
                     SafetyNoticeCard(
-                        text = "Sample Plant Doctor Preview: Configure SUPABASE_URL & SUPABASE_ANON_KEY (with Gemini Edge Function) for live Gemini Vision analysis.",
+                        text = "Sample Plant Doctor Preview: Deploy /neon-backend and set NEON_API_BASE_URL in AI Studio Secrets for live Neon AI Gateway vision analysis.",
                         isWarning = true
                     )
                 }

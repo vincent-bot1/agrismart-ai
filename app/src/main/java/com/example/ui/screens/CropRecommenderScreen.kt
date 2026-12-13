@@ -71,9 +71,11 @@ fun CropRecommenderScreen(
     var preferredCrops by remember(profile.cropsCultivated) { mutableStateOf(profile.cropsCultivated.joinToString(", ")) }
     var experience by remember(profile.experienceLevel) { mutableStateOf(profile.experienceLevel) }
     var market by remember { mutableStateOf("Wholesale / Co-op") }
+    var showAllCrops by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
+    val isSw = profile.language == com.example.data.local.AppLanguage.SWAHILI
 
-    var results by remember(profile) {
+    var results by remember(profile, showAllCrops) {
         mutableStateOf(
             CropRecommenderEngine.recommend(
                 RecommendationInput(
@@ -85,8 +87,10 @@ fun CropRecommenderScreen(
                     waterAvailability = profile.waterAvailability,
                     budgetKes = profile.farmingBudgetKes,
                     preferredCrops = profile.cropsCultivated.joinToString(", "),
-                    experienceLevel = profile.experienceLevel
-                )
+                    experienceLevel = profile.experienceLevel,
+                    intendedMarket = market
+                ),
+                limit = if (showAllCrops) 20 else 6
             )
         )
     }
@@ -96,7 +100,7 @@ fun CropRecommenderScreen(
     val marketOptions = listOf("Household Food", "Local Market", "Wholesale / Co-op", "Export / Processor")
 
     Scaffold(
-        topBar = { AgriSubTopBar(title = "Smart Crop Recommender", onBack = onBack) }
+        topBar = { AgriSubTopBar(title = if (isSw) "Mapendekezo ya Mazao" else "Smart Crop Recommender", onBack = onBack) }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -107,7 +111,11 @@ fun CropRecommenderScreen(
         ) {
             item {
                 SafetyNoticeCard(
-                    text = "Decision-Support Only: Recommendations compare suitability, costs, and risks using transparent assumptions across all 20 crops. Yields, profits, and market demand are never guaranteed.",
+                    text = if (isSw) {
+                        "Msaada wa Maamuzi Pekee: Mapendekezo hulinganisha ufaafu, gharama na hatari kwa mazao yote 20. Mavuno au faida haziwezi kuhakikishiwa."
+                    } else {
+                        "Decision-Support Only: Recommendations compare suitability, costs, and risks using transparent assumptions across all 20 crops. Yields, profits, and market demand are never guaranteed."
+                    },
                     isWarning = true
                 )
             }
@@ -115,11 +123,14 @@ fun CropRecommenderScreen(
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Your Farming Conditions", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (isSw) "Hali ya Shamba Lako" else "Your Farming Conditions",
+                            style = MaterialTheme.typography.titleMedium
+                        )
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(country, { country = it }, label = { Text("Country") }, modifier = Modifier.weight(1f), singleLine = true)
-                            OutlinedTextField(county, { county = it }, label = { Text("County / Region") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(country, { country = it }, label = { Text(if (isSw) "Nchi" else "Country") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(county, { county = it }, label = { Text(if (isSw) "Kaunti / Eneo" else "County / Region") }, modifier = Modifier.weight(1f), singleLine = true)
                         }
 
                         Row(
@@ -138,39 +149,39 @@ fun CropRecommenderScreen(
                         OutlinedTextField(
                             locationNote,
                             { locationNote = it },
-                            label = { Text("Town / Nearest Location") },
+                            label = { Text(if (isSw) "Mji / Soko la Karibu" else "Town / Nearest Location") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
-                                landAcres, { landAcres = it }, label = { Text("Land (Acres)") },
+                                landAcres, { landAcres = it; formError = null }, label = { Text(if (isSw) "Ukubwa (Ekari)" else "Land (Acres)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f), singleLine = true
                             )
                             OutlinedTextField(
-                                budgetKes, { budgetKes = it }, label = { Text("Budget (KES)") },
+                                budgetKes, { budgetKes = it; formError = null }, label = { Text(if (isSw) "Bajeti (KES)" else "Budget (KES)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f), singleLine = true
                             )
                         }
 
-                        Text("Soil Type", style = MaterialTheme.typography.labelLarge)
+                        Text(if (isSw) "Aina ya Udongo" else "Soil Type", style = MaterialTheme.typography.labelLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             soilOptions.forEach { s ->
                                 FilterChip(selected = soilType == s, onClick = { soilType = s }, label = { Text(s) })
                             }
                         }
 
-                        Text("Water Availability", style = MaterialTheme.typography.labelLarge)
+                        Text(if (isSw) "Upatikanaji wa Maji" else "Water Availability", style = MaterialTheme.typography.labelLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             waterOptions.forEach { w ->
                                 FilterChip(selected = waterAvail == w, onClick = { waterAvail = w }, label = { Text(w) })
                             }
                         }
 
-                        Text("Experience & Market Access", style = MaterialTheme.typography.labelLarge)
+                        Text(if (isSw) "Uzoefu & Ufikiaji wa Soko" else "Experience & Market Access", style = MaterialTheme.typography.labelLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("Beginner", "Intermediate", "Commercial").forEach { exp ->
                                 FilterChip(selected = experience == exp, onClick = { experience = exp }, label = { Text(exp) })
@@ -185,7 +196,7 @@ fun CropRecommenderScreen(
                         OutlinedTextField(
                             preferredCrops,
                             { preferredCrops = it },
-                            label = { Text("Preferred Crops (e.g. Beans, Onions, Tomatoes)") },
+                            label = { Text(if (isSw) "Mazao Unayopendelea" else "Preferred Crops (e.g. Beans, Onions, Tomatoes)") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
@@ -199,9 +210,9 @@ fun CropRecommenderScreen(
                                 val parsedAcres = landAcres.toDoubleOrNull()
                                 val parsedBudget = budgetKes.toDoubleOrNull()
                                 if (parsedAcres == null || parsedAcres <= 0) {
-                                    formError = "Enter a valid farm size greater than 0 acres."
+                                    formError = if (isSw) "Weka ukubwa halali wa shamba (> 0 ekari)." else "Enter a valid farm size greater than 0 acres."
                                 } else if (parsedBudget == null || parsedBudget <= 0) {
-                                    formError = "Enter a valid capital budget."
+                                    formError = if (isSw) "Weka bajeti halali (> 0)." else "Enter a valid capital budget greater than 0."
                                 } else {
                                     formError = null
                                     val input = RecommendationInput(
@@ -216,7 +227,7 @@ fun CropRecommenderScreen(
                                         experienceLevel = experience,
                                         intendedMarket = market
                                     )
-                                    val generated = CropRecommenderEngine.recommend(input)
+                                    val generated = CropRecommenderEngine.recommend(input, limit = if (showAllCrops) 20 else 6)
                                     results = generated
                                     onSaveRecommendations(input, generated)
                                 }
@@ -227,7 +238,7 @@ fun CropRecommenderScreen(
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Analyze & Save Recommendations")
+                            Text(if (isSw) "Chambua & Hifadhi Mapendekezo" else "Analyze & Save Recommendations")
                         }
                     }
                 }
@@ -235,9 +246,21 @@ fun CropRecommenderScreen(
 
             item {
                 SectionHeader(
-                    title = "Personalized Crop Comparison",
-                    subtitle = "Top ${results.size} matches ranked with full 13-point agronomic breakdown"
+                    title = if (isSw) "Ulinganisho wa Mazao (${results.size})" else "Personalized Crop Comparison (${results.size})",
+                    subtitle = if (isSw) "Maelezo kamili ya vipengele 13 kwa kila zao" else "Ranked with suitability breakdown and all 13 agronomic details"
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showAllCrops,
+                        onClick = { showAllCrops = false },
+                        label = { Text(if (isSw) "Bora 6" else "Top 6 Matches") }
+                    )
+                    FilterChip(
+                        selected = showAllCrops,
+                        onClick = { showAllCrops = true },
+                        label = { Text(if (isSw) "Mazao Yote 20" else "All 20 Crops") }
+                    )
+                }
             }
 
             items(results, key = { it.crop.id }) { rec ->
@@ -263,7 +286,7 @@ private fun RecommendationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "${rec.crop.name} (${rec.crop.swahiliName})",
+                    "1. ${rec.crop.name} (${rec.crop.swahiliName})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -283,22 +306,22 @@ private fun RecommendationCard(
                 TagPill(text = rec.crop.maturityDays, containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
             }
 
-            Text("Confidence Explanation: ${rec.confidenceExplanation}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text("Suitability Explanation: ${rec.confidenceExplanation}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             HorizontalDivider()
-            Text("1. Why Suitable: ${rec.whySuitable}", style = MaterialTheme.typography.bodySmall)
-            Text("2. Soil Requirements: ${rec.crop.soilRequirements}", style = MaterialTheme.typography.bodySmall)
-            Text("3. Climate Requirements: ${rec.crop.climateConditions}", style = MaterialTheme.typography.bodySmall)
-            Text("4. Planting Season: ${rec.plantingSeasonConsiderations}", style = MaterialTheme.typography.bodySmall)
-            Text("5. Water Management: ${rec.waterRequirements}", style = MaterialTheme.typography.bodySmall)
-            Text("6. Nutrient Management: ${rec.nutrientManagement}", style = MaterialTheme.typography.bodySmall)
-            Text("7. Pests & Diseases: ${rec.mainChallenges}", style = MaterialTheme.typography.bodySmall)
-            Text("8. Growing Duration: ${rec.crop.maturityDays}", style = MaterialTheme.typography.bodySmall)
-            Text("9. Harvesting Guidance: ${rec.harvestingGuidance}", style = MaterialTheme.typography.bodySmall)
-            Text("10. Estimated Expenses: ${rec.estimatedStartupCostRange}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-            Text("11. Market Opportunities: ${rec.crop.marketOpportunities}", style = MaterialTheme.typography.bodySmall)
-            Text("12. Important Risks (${rec.riskLevel}): ${rec.crop.commonMistakes.joinToString("; ")}", style = MaterialTheme.typography.bodySmall)
+            Text("2. Why Suitable: ${rec.whySuitable}", style = MaterialTheme.typography.bodySmall)
+            Text("3. Soil Requirements: ${rec.crop.soilRequirements}", style = MaterialTheme.typography.bodySmall)
+            Text("4. Climate Requirements: ${rec.crop.climateConditions}", style = MaterialTheme.typography.bodySmall)
+            Text("5. Planting Season: ${rec.plantingSeasonConsiderations}", style = MaterialTheme.typography.bodySmall)
+            Text("6. Water Management: ${rec.waterRequirements}", style = MaterialTheme.typography.bodySmall)
+            Text("7. Nutrient Management: ${rec.nutrientManagement}", style = MaterialTheme.typography.bodySmall)
+            Text("8. Pests & Diseases: ${rec.mainChallenges}", style = MaterialTheme.typography.bodySmall)
+            Text("9. Growing Duration: ${rec.crop.maturityDays}", style = MaterialTheme.typography.bodySmall)
+            Text("10. Harvesting Guidance: ${rec.harvestingGuidance}", style = MaterialTheme.typography.bodySmall)
+            Text("11. Estimated Production Expenses: ${rec.estimatedStartupCostRange}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Text("12. Market Opportunities: ${rec.crop.marketOpportunities}", style = MaterialTheme.typography.bodySmall)
+            Text("13. Important Risks (${rec.riskLevel}): ${rec.crop.commonMistakes.joinToString("; ")}", style = MaterialTheme.typography.bodySmall)
             Text(
-                "13. Related Academy Lesson: ${rec.relatedLessonTitle} (Tap to open)",
+                "Related Academy Lesson: ${rec.relatedLessonTitle} (Tap to open)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier

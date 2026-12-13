@@ -423,12 +423,12 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 isAuthBusy = isAuthBusy,
                                 authStatusMessage = authStatusMessage,
                                 onSaveProfile = viewModel::updateProfile,
-                                onSignUpSupabase = viewModel::signUpSupabase,
-                                onSignInSupabase = viewModel::signInSupabase,
+                                onSignUpNeon = viewModel::signUpNeon,
+                                onSignInNeon = viewModel::signInNeon,
                                 onSendPasswordReset = viewModel::sendPasswordReset,
-                                onSyncProfile = viewModel::syncProfileToSupabase,
-                                onPullCloudData = viewModel::pullCloudDataFromSupabase,
-                                onSignOutSupabase = viewModel::signOutSupabase,
+                                onSyncProfile = viewModel::syncProfileToNeon,
+                                onPullCloudData = viewModel::pullCloudDataFromNeon,
+                                onSignOutNeon = viewModel::signOutNeon,
                                 onBack = { navController.popBackStack() }
                             )
                         }

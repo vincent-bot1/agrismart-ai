@@ -21,6 +21,9 @@ interface FarmCropDao {
     @Query("UPDATE farm_crops SET growthStage = :stage, status = :status WHERE id = :id")
     suspend fun updateStageAndStatus(id: Long, stage: String, status: String)
 
+    @Query("SELECT * FROM farm_crops WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FarmCropEntity?
+
     @Query("DELETE FROM farm_crops WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
@@ -39,6 +42,9 @@ interface FarmActivityDao {
     @Query("UPDATE farm_activities SET isCompleted = :completed WHERE id = :id")
     suspend fun setCompleted(id: Long, completed: Boolean)
 
+    @Query("SELECT * FROM farm_activities WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FarmActivityEntity?
+
     @Query("DELETE FROM farm_activities WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
@@ -50,6 +56,9 @@ interface FarmFinancialDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: FarmFinancialEntity): Long
+
+    @Query("SELECT * FROM farm_financials WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FarmFinancialEntity?
 
     @Query("DELETE FROM farm_financials WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -71,6 +80,9 @@ interface SavedLessonDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(lesson: SavedLessonEntity): Long
+
+    @Query("SELECT * FROM saved_lessons WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SavedLessonEntity?
 
     @Query("DELETE FROM saved_lessons WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -99,6 +111,9 @@ interface KnowledgeArticleDao {
     @Query("UPDATE knowledge_articles SET verificationStatus = :status, lastReviewedDate = :reviewedDate WHERE id = :id")
     suspend fun updateVerification(id: Long, status: String, reviewedDate: String)
 
+    @Query("SELECT * FROM knowledge_articles WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): KnowledgeArticleEntity?
+
     @Query("DELETE FROM knowledge_articles WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
@@ -110,6 +125,9 @@ interface DiseaseReportDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(report: DiseaseReportEntity): Long
+
+    @Query("SELECT * FROM disease_reports WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): DiseaseReportEntity?
 
     @Query("DELETE FROM disease_reports WHERE id = :id")
     suspend fun deleteById(id: Long)

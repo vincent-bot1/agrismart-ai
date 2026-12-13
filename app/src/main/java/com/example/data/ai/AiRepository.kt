@@ -1,11 +1,11 @@
 package com.example.data.ai
 
+import com.example.data.neon.NeonClientService
+import com.example.data.neon.NeonConfig
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
 import com.example.data.local.FarmerProfile
-import com.example.data.supabase.SupabaseClientService
-import com.example.data.supabase.SupabaseConfig
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,8 +49,8 @@ interface AiRepository {
     ): DiseaseAnalysisResult
 }
 
-class HybridSupabaseAiRepository(
-    private val supabase: SupabaseClientService = SupabaseClientService()
+class HybridNeonAiRepository(
+    private val neon: NeonClientService = NeonClientService()
 ) : AiRepository {
 
     override suspend fun askFarmingAssistant(
@@ -67,7 +67,7 @@ class HybridSupabaseAiRepository(
         )
         val citations = retrieved.map { it.sourceCitation }.distinct()
 
-        if (SupabaseConfig.isConfigured()) {
+        if (NeonConfig.isConfigured()) {
             val body = JSONObject().apply {
                 put("question", question)
                 put("language", profile.language.code)
@@ -95,10 +95,10 @@ class HybridSupabaseAiRepository(
                     JSONObject().put("title", it.title).put("source", it.sourceCitation).put("summary", it.summary)
                 }))
             }
-            val remote = supabase.invokeEdgeFunction(
-                functionName = "agricultural-assistant",
+            val remote = neon.invokeAiFunction(
+                path = "api/ai-assistant",
                 body = body,
-                accessToken = profile.supabaseAccessToken
+                sessionToken = profile.neonSessionToken
             )
             if (remote.isSuccess) {
                 val answer = remote.getOrThrow().optString("answer")
@@ -169,7 +169,7 @@ class HybridSupabaseAiRepository(
         wateringInfo: String,
         recentActivities: String
     ): DiseaseAnalysisResult {
-        if (SupabaseConfig.isConfigured()) {
+        if (NeonConfig.isConfigured()) {
             val body = JSONObject().apply {
                 put("cropName", cropName)
                 put("symptomNotes", symptomNotes)
@@ -182,17 +182,17 @@ class HybridSupabaseAiRepository(
                     put("mimeType", "image/jpeg")
                 }
             }
-            val remote = supabase.invokeEdgeFunction(
-                functionName = "crop-image-analysis",
+            val remote = neon.invokeAiFunction(
+                path = "api/crop-image-analysis",
                 body = body,
-                accessToken = profile.supabaseAccessToken
+                sessionToken = profile.neonSessionToken
             )
             if (remote.isSuccess) {
                 val json = remote.getOrThrow()
                 return DiseaseAnalysisResult(
                     cropIdentification = json.optString("cropIdentification", cropName.ifBlank { "Crop sample" }),
                     possibleIssue = json.optString("possibleIssue", "Visual Plant Inspection"),
-                    confidenceLabel = json.optString("confidenceLabel", "Gemini Vision via Supabase (Uncertain — Not a Lab Diagnosis)"),
+                    confidenceLabel = json.optString("confidenceLabel", "Gemini via Neon AI Gateway (Not a Lab Diagnosis)"),
                     uncertaintyLevel = json.optString("uncertaintyLevel", "Moderate Uncertainty — Confirm Locally"),
                     visibleSymptoms = json.optString("visibleSymptoms", symptomNotes),
                     alternativeExplanations = json.optJSONArray("alternativeExplanations")?.toStringList().orEmpty(),
@@ -270,7 +270,7 @@ class HybridSupabaseAiRepository(
             else -> DiseaseAnalysisResult(
                 cropIdentification = cropLabel,
                 possibleIssue = if (isSw) "Ukaguzi wa Awali wa Picha — $cropLabel" else "Preliminary Visual Assessment — $cropLabel",
-                confidenceLabel = if (isSw) "Hali ya Mfano (Si Uthibitisho wa Maabara)" else "Sample Preview (Configure Supabase for Live Gemini Vision)",
+                confidenceLabel = if (isSw) "Hali ya Mfano (Si Uthibitisho wa Maabara)" else "Sample Preview (Configure Neon AI Gateway for Live Vision)",
                 uncertaintyLevel = "High Uncertainty — Photo requires field context",
                 visibleSymptoms = (symptomNotes.ifBlank { "Photo attached without detailed symptom notes." }) +
                     if (contextSummary.isNotBlank()) " | $contextSummary" else "",

@@ -49,8 +49,8 @@ data class FarmerProfile(
     val interests: Set<String> = setOf("Crop farming", "Vegetable farming", "Poultry"),
     val isAdminRole: Boolean = false,
     val aiFarmContextConsent: Boolean = true,
-    val supabaseUserId: String = "",
-    val supabaseAccessToken: String = "",
+    val neonUserId: String = "",
+    val neonSessionToken: String = "",
     val isOnboarded: Boolean = true
 )
 
@@ -77,8 +77,8 @@ class UserPreferencesRepository(private val context: Context) {
         val INTERESTS = stringSetPreferencesKey("interests")
         val IS_ADMIN = booleanPreferencesKey("is_admin")
         val AI_CONSENT = booleanPreferencesKey("ai_consent")
-        val SUPABASE_UID = stringPreferencesKey("supabase_uid")
-        val SUPABASE_TOKEN = stringPreferencesKey("supabase_token")
+        val NEON_UID = stringPreferencesKey("neon_uid")
+        val NEON_SESSION = stringPreferencesKey("neon_session")
         val IS_ONBOARDED = booleanPreferencesKey("is_onboarded")
     }
 
@@ -108,8 +108,8 @@ class UserPreferencesRepository(private val context: Context) {
             interests = prefs[Keys.INTERESTS] ?: setOf("Crop farming", "Vegetable farming", "Poultry"),
             isAdminRole = prefs[Keys.IS_ADMIN] ?: false,
             aiFarmContextConsent = prefs[Keys.AI_CONSENT] ?: true,
-            supabaseUserId = prefs[Keys.SUPABASE_UID] ?: "",
-            supabaseAccessToken = prefs[Keys.SUPABASE_TOKEN] ?: "",
+            neonUserId = prefs[Keys.NEON_UID] ?: "",
+            neonSessionToken = prefs[Keys.NEON_SESSION] ?: "",
             isOnboarded = prefs[Keys.IS_ONBOARDED] ?: true
         )
     }
@@ -136,8 +136,8 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.INTERESTS] = profile.interests
             prefs[Keys.IS_ADMIN] = profile.isAdminRole
             prefs[Keys.AI_CONSENT] = profile.aiFarmContextConsent
-            prefs[Keys.SUPABASE_UID] = profile.supabaseUserId
-            prefs[Keys.SUPABASE_TOKEN] = profile.supabaseAccessToken
+            prefs[Keys.NEON_UID] = profile.neonUserId
+            prefs[Keys.NEON_SESSION] = profile.neonSessionToken
             prefs[Keys.IS_ONBOARDED] = profile.isOnboarded
         }
     }
@@ -166,18 +166,18 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.AI_CONSENT] = enabled }
     }
 
-    suspend fun setSupabaseSession(userId: String, email: String, token: String) {
+    suspend fun setNeonSession(userId: String, email: String, sessionToken: String) {
         context.dataStore.edit {
-            it[Keys.SUPABASE_UID] = userId
+            it[Keys.NEON_UID] = userId
             it[Keys.EMAIL] = email
-            it[Keys.SUPABASE_TOKEN] = token
+            it[Keys.NEON_SESSION] = sessionToken
         }
     }
 
-    suspend fun clearSupabaseSession() {
+    suspend fun clearNeonSession() {
         context.dataStore.edit {
-            it[Keys.SUPABASE_UID] = ""
-            it[Keys.SUPABASE_TOKEN] = ""
+            it[Keys.NEON_UID] = ""
+            it[Keys.NEON_SESSION] = ""
         }
     }
 }

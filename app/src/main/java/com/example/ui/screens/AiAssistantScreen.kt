@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.AiMessageEntity
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmerProfile
-import com.example.data.supabase.SupabaseConfig
+import com.example.data.neon.NeonConfig
 import com.example.i18n.AppStrings
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
@@ -66,7 +66,7 @@ fun AiAssistantScreen(
     val s = AppStrings.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
     var input by remember { mutableStateOf("") }
-    val supabaseConfigured = SupabaseConfig.isConfigured()
+    val neonConfigured = NeonConfig.isConfigured()
 
     val quickPrompts = if (isSw) {
         listOf(
@@ -116,7 +116,7 @@ fun AiAssistantScreen(
                 .padding(horizontal = 16.dp)
         ) {
             Spacer(modifier = Modifier.height(8.dp))
-            if (!supabaseConfigured) {
+            if (!neonConfigured) {
                 SafetyNoticeCard(text = s.aiNoticeBanner, isWarning = true)
                 Spacer(modifier = Modifier.height(6.dp))
             }
@@ -230,7 +230,7 @@ fun AiAssistantScreen(
                                         Text(
                                             text = if (isUser) profile.fullName.substringBefore(" ")
                                             else if (msg.isPlaceholderNotice) "AgriSmart Teacher (Sample Preview)"
-                                            else "AgriSmart Teacher (Gemini via Supabase)",
+                                            else "AgriSmart Teacher (Gemini via Neon AI Gateway)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )

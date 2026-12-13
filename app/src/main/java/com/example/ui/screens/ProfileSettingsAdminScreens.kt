@@ -62,7 +62,7 @@ import com.example.data.local.FarmerProfile
 import com.example.data.local.KnowledgeArticleEntity
 import com.example.data.local.MarketEntryEntity
 import com.example.data.local.ThemeMode
-import com.example.data.supabase.SupabaseConfig
+import com.example.data.neon.NeonConfig
 import com.example.data.weather.SupportedRegions
 import com.example.i18n.AppStrings
 import com.example.ui.components.AgriSubTopBar
@@ -117,12 +117,12 @@ fun MyFarmScreen(
     isAuthBusy: Boolean,
     authStatusMessage: String?,
     onSaveProfile: (FarmerProfile) -> Unit,
-    onSignUpSupabase: (email: String, password: String, fullName: String) -> Unit,
-    onSignInSupabase: (email: String, password: String) -> Unit,
+    onSignUpNeon: (email: String, password: String, fullName: String) -> Unit,
+    onSignInNeon: (email: String, password: String) -> Unit,
     onSendPasswordReset: (email: String) -> Unit,
     onSyncProfile: () -> Unit,
     onPullCloudData: () -> Unit,
-    onSignOutSupabase: () -> Unit,
+    onSignOutNeon: () -> Unit,
     onBack: (() -> Unit)? = null
 ) {
     val s = AppStrings.get(profile.language)
@@ -147,8 +147,8 @@ fun MyFarmScreen(
     var authEmail by remember(profile.email) { mutableStateOf(if (profile.email == "farmer@agrismart.local") "" else profile.email) }
     var authPassword by remember { mutableStateOf("") }
 
-    val supabaseConfigured = SupabaseConfig.isConfigured()
-    val isSignedIn = profile.supabaseUserId.isNotBlank() && profile.supabaseAccessToken.isNotBlank()
+    val neonConfigured = NeonConfig.isAuthConfigured()
+    val isSignedIn = profile.neonUserId.isNotBlank() && profile.neonSessionToken.isNotBlank()
 
     Scaffold(
         topBar = {
@@ -167,14 +167,14 @@ fun MyFarmScreen(
             item {
                 SafetyNoticeCard(
                     text = if (isSw) {
-                        "Wasifu huu huhifadhiwa kwenye kifaa chako na unaweza kusawazishwa na Supabase Auth + PostgreSQL ukishaweka funguo za mradi."
+                        "Wasifu huu huhifadhiwa kwenye kifaa chako na unaweza kusawazishwa na Neon Auth + Postgres (${NeonConfig.projectId}/${NeonConfig.branch}) ukishachapisha API ya /neon-backend."
                     } else {
-                        "Your farm profile is saved locally and supports optional cloud sync via Supabase Auth & PostgreSQL once project credentials are configured."
+                        "Your farm profile is saved locally and syncs to Neon Auth & Postgres (${NeonConfig.projectId}/${NeonConfig.branch}) once NEON_API_BASE_URL is configured."
                     }
                 )
             }
 
-            // Supabase Cloud Account Card
+            // Neon Cloud Account Card
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -187,12 +187,12 @@ fun MyFarmScreen(
                                 contentDescription = null,
                                 tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text("Supabase Cloud Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Neon Cloud Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
 
-                        if (!supabaseConfigured) {
+                        if (!neonConfigured) {
                             Text(
-                                "Supabase URL & Anon Key are not configured yet. Set SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets to enable cloud sign-in, password recovery, and profile sync.",
+                                "Neon API Base URL is not configured yet. Deploy /neon-backend (`neon deploy` + Vercel) and set NEON_API_BASE_URL in AI Studio Secrets for cloud sign-in and Postgres sync.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -206,7 +206,7 @@ fun MyFarmScreen(
                                     Text("Pull Cloud")
                                 }
                             }
-                            OutlinedButton(onClick = onSignOutSupabase, enabled = !isAuthBusy, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = onSignOutNeon, enabled = !isAuthBusy, modifier = Modifier.fillMaxWidth()) {
                                 Text("Sign Out")
                             }
                         } else {
@@ -220,15 +220,15 @@ fun MyFarmScreen(
                             OutlinedTextField(
                                 value = authPassword,
                                 onValueChange = { authPassword = it },
-                                label = { Text("Password (min 6 chars)") },
+                                label = { Text("Password (min 8 chars)") },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = { onSignInSupabase(authEmail, authPassword) },
-                                    enabled = !isAuthBusy && authEmail.isNotBlank() && authPassword.length >= 6,
+                                    onClick = { onSignInNeon(authEmail, authPassword) },
+                                    enabled = !isAuthBusy && authEmail.isNotBlank() && authPassword.length >= 8,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     if (isAuthBusy) {
@@ -238,8 +238,8 @@ fun MyFarmScreen(
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = { onSignUpSupabase(authEmail, authPassword, fullName) },
-                                    enabled = !isAuthBusy && authEmail.isNotBlank() && authPassword.length >= 6,
+                                    onClick = { onSignUpNeon(authEmail, authPassword, fullName) },
+                                    enabled = !isAuthBusy && authEmail.isNotBlank() && authPassword.length >= 8,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Register")
@@ -468,7 +468,7 @@ fun SettingsScreen(
 ) {
     val s = AppStrings.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
-    val supabaseConfigured = SupabaseConfig.isConfigured()
+    val neonConfigured = NeonConfig.isConfigured()
 
     Scaffold(
         topBar = {
@@ -580,10 +580,10 @@ fun SettingsScreen(
 
             item {
                 SafetyNoticeCard(
-                    text = if (supabaseConfigured) {
-                        "Backend Status: Connected to Supabase project (${SupabaseConfig.url}). Gemini API runs securely inside Supabase Edge Functions; local Room cache stays synced offline."
+                    text = if (neonConfigured) {
+                        "Backend Status: Connected to Neon project ${NeonConfig.projectId} (branch: ${NeonConfig.branch}) via ${NeonConfig.apiBaseUrl}. Postgres, Auth, AI Gateway, Object Storage & Realtime stay synced with local Room."
                     } else {
-                        "Backend & AI Status: Persisting farm data locally via Room & DataStore and serving grounded KALRO/FAO sample AI guides. Set SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets and deploy the Supabase migration & Edge Functions for live cloud sync and Gemini Vision."
+                        "Backend & AI Status: Persisting farm data locally via Room & DataStore and serving grounded KALRO/FAO sample AI guides. Deploy /neon-backend (`neon deploy` on ${NeonConfig.projectId}/${NeonConfig.branch}) and set NEON_API_BASE_URL in AI Studio Secrets for live Neon cloud sync & AI Gateway."
                     },
                     isWarning = false
                 )

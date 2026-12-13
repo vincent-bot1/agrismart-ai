@@ -1,7 +1,8 @@
 package com.example
 
-import com.example.data.ai.HybridSupabaseAiRepository
+import com.example.data.ai.HybridNeonAiRepository
 import com.example.data.ai.KnowledgeRetrievalEngine
+import com.example.data.neon.NeonConfig
 import com.example.data.catalog.AcademyCatalog
 import com.example.data.catalog.CropCatalog
 import com.example.data.catalog.CropRecommenderEngine
@@ -108,6 +109,26 @@ class AgriCatalogAndAiTest {
         )
         val dripRecs = CropRecommenderEngine.recommend(dripInput)
         assertTrue(dripRecs.any { it.crop.id == "tomatoes" })
+
+        val allTwenty = CropRecommenderEngine.recommend(dripInput, limit = 20)
+        assertEquals(20, allTwenty.size)
+        assertTrue(
+            allTwenty.all {
+                it.crop.name.isNotBlank() &&
+                    it.whySuitable.isNotBlank() &&
+                    it.crop.soilRequirements.isNotBlank() &&
+                    it.crop.climateConditions.isNotBlank() &&
+                    it.plantingSeasonConsiderations.isNotBlank() &&
+                    it.waterRequirements.isNotBlank() &&
+                    it.nutrientManagement.isNotBlank() &&
+                    it.mainChallenges.isNotBlank() &&
+                    it.crop.maturityDays.isNotBlank() &&
+                    it.harvestingGuidance.isNotBlank() &&
+                    it.estimatedStartupCostRange.isNotBlank() &&
+                    it.crop.marketOpportunities.isNotBlank() &&
+                    it.crop.commonMistakes.isNotEmpty()
+            }
+        )
     }
 
     @Test
@@ -150,7 +171,12 @@ class AgriCatalogAndAiTest {
 
     @Test
     fun hybridAiFallbackProvidesStructuredBilingualTeacherAndDiseaseContext() = runTest {
-        val repo = HybridSupabaseAiRepository()
+        assertFalse(NeonConfig.isConfigured())
+        assertFalse(NeonConfig.isAuthConfigured())
+        assertEquals("org-fragrant-fog-32445913", NeonConfig.orgId)
+        assertEquals("bold-night-95911139", NeonConfig.projectId)
+        assertEquals("production", NeonConfig.branch)
+        val repo = HybridNeonAiRepository()
         val enRes = repo.askFarmingAssistant(
             "How do I start growing tomatoes?",
             FarmerProfile(region = "Nakuru", townLocation = "Njoro", language = AppLanguage.ENGLISH)
@@ -186,5 +212,42 @@ class AgriCatalogAndAiTest {
     fun multiCurrencyRatesArePositive() {
         assertEquals(1.0, CurrencyOption.KES.rateFromKes, 0.0001)
         assertTrue(CurrencyOption.entries.all { it.rateFromKes > 0.0 })
+    }
+
+    @Test
+    fun all20RequestedCropsAndBilingualStringsAndProfileFieldsExist() {
+        val requiredCrops = listOf(
+            "Maize", "Beans", "Tomatoes", "Potatoes", "Onions",
+            "Cabbages", "Kale", "Spinach", "Carrots", "Rice",
+            "Wheat", "Avocados", "Mangoes", "Bananas", "Coffee",
+            "Tea", "Groundnuts", "Watermelons", "Passion", "Capsicum"
+        )
+        val catalogNames = CropCatalog.allCrops.map { it.name.lowercase() }
+        requiredCrops.forEach { expected ->
+            assertTrue(
+                "Missing crop matching $expected",
+                catalogNames.any { expected.lowercase() in it }
+            )
+        }
+
+        val profile = FarmerProfile()
+        assertTrue(profile.country.isNotBlank())
+        assertTrue(profile.region.isNotBlank())
+        assertTrue(profile.townLocation.isNotBlank())
+        assertTrue(profile.farmSizeAcres > 0.0)
+        assertTrue(profile.soilType.isNotBlank())
+        assertTrue(profile.waterAvailability.isNotBlank())
+        assertTrue(profile.experienceLevel.isNotBlank())
+        assertTrue(profile.farmingBudgetKes > 0.0)
+        assertTrue(profile.cropsCultivated.isNotEmpty())
+        assertTrue(profile.livestockKept.isNotEmpty())
+        assertTrue(profile.farmingObjectives.isNotEmpty())
+        assertEquals(AppLanguage.ENGLISH, profile.language)
+
+        val en = com.example.i18n.AppStrings.get(AppLanguage.ENGLISH)
+        val sw = com.example.i18n.AppStrings.get(AppLanguage.SWAHILI)
+        assertTrue(en.navAiAssistant.isNotBlank() && sw.navAiAssistant.isNotBlank())
+        assertTrue(en.navRecommender != sw.navRecommender)
+        assertTrue(en.analyzePhoto != sw.analyzePhoto)
     }
 }

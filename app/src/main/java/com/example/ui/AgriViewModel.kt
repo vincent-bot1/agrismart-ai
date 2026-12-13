@@ -1,11 +1,15 @@
 package com.example.ui
 
 import android.app.Application
+import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiRepository
 import com.example.data.ai.DiseaseAnalysisResult
-import com.example.data.ai.HybridSupabaseAiRepository
+import com.example.data.ai.HybridNeonAiRepository
+import com.example.data.neon.NeonAuthResult
+import com.example.data.neon.NeonClientService
+import com.example.data.neon.NeonConfig
 import com.example.data.catalog.CropRecommendation
 import com.example.data.catalog.RecommendationInput
 import com.example.data.local.AgriDatabase
@@ -28,9 +32,6 @@ import com.example.data.local.MarketEntryEntity
 import com.example.data.local.SavedLessonEntity
 import com.example.data.local.ThemeMode
 import com.example.data.local.UserPreferencesRepository
-import com.example.data.supabase.SupabaseAuthResult
-import com.example.data.supabase.SupabaseClientService
-import com.example.data.supabase.SupabaseConfig
 import com.example.data.weather.WeatherRepository
 import com.example.data.weather.WeatherUiState
 import com.example.notifications.FarmReminderNotifier
@@ -52,9 +53,9 @@ import java.util.TimeZone
 
 class AgriViewModel @JvmOverloads constructor(
     application: Application,
-    private val aiRepository: AiRepository = HybridSupabaseAiRepository(),
+    private val aiRepository: AiRepository = HybridNeonAiRepository(),
     private val weatherRepository: WeatherRepository = WeatherRepository(),
-    private val supabaseClient: SupabaseClientService = SupabaseClientService()
+    private val neonClient: NeonClientService = NeonClientService()
 ) : AndroidViewModel(application) {
 
     private val db = AgriDatabase.getInstance(application)
@@ -204,10 +205,10 @@ class AgriViewModel @JvmOverloads constructor(
     fun updateProfile(updated: FarmerProfile) {
         viewModelScope.launch {
             prefsRepo.updateProfile(updated)
-            if (SupabaseConfig.isConfigured() && updated.supabaseUserId.isNotBlank() && updated.supabaseAccessToken.isNotBlank()) {
-                supabaseClient.upsertProfileRow(
-                    userId = updated.supabaseUserId,
-                    accessToken = updated.supabaseAccessToken,
+            if (NeonConfig.isConfigured() && updated.neonUserId.isNotBlank() && updated.neonSessionToken.isNotBlank()) {
+                neonClient.upsertProfileDocument(
+                    userId = updated.neonUserId,
+                    sessionToken = updated.neonSessionToken,
                     fullName = updated.fullName,
                     email = updated.email,
                     country = updated.country,
@@ -230,38 +231,38 @@ class AgriViewModel @JvmOverloads constructor(
         }
     }
 
-    // Supabase Auth & Cloud Sync
-    fun signUpSupabase(email: String, password: String, fullName: String) {
+    // Neon Auth & Postgres Sync
+    fun signUpNeon(email: String, password: String, fullName: String) {
         if (_isAuthBusy.value) return
         viewModelScope.launch {
             _isAuthBusy.value = true
-            when (val res = supabaseClient.signUp(email.trim(), password, fullName.trim())) {
-                is SupabaseAuthResult.Success -> {
-                    prefsRepo.setSupabaseSession(res.userId, res.email, res.accessToken)
+            when (val res = neonClient.signUp(email.trim(), password, fullName.trim())) {
+                is NeonAuthResult.Success -> {
+                    prefsRepo.setNeonSession(res.userId, res.email, res.sessionToken)
                     _authStatusMessage.value = "Signed in as ${res.email}"
-                    _snackbarMessage.value = "Supabase account created & connected"
-                    syncProfileInternal(res.userId, res.accessToken, res.email)
+                    _snackbarMessage.value = "Neon account created & connected"
+                    syncProfileInternal(res.userId, res.sessionToken, res.email)
                 }
-                is SupabaseAuthResult.Message -> _authStatusMessage.value = res.info
-                is SupabaseAuthResult.Error -> _authStatusMessage.value = res.reason
+                is NeonAuthResult.Message -> _authStatusMessage.value = res.info
+                is NeonAuthResult.Error -> _authStatusMessage.value = res.reason
             }
             _isAuthBusy.value = false
         }
     }
 
-    fun signInSupabase(email: String, password: String) {
+    fun signInNeon(email: String, password: String) {
         if (_isAuthBusy.value) return
         viewModelScope.launch {
             _isAuthBusy.value = true
-            when (val res = supabaseClient.signIn(email.trim(), password)) {
-                is SupabaseAuthResult.Success -> {
-                    prefsRepo.setSupabaseSession(res.userId, res.email, res.accessToken)
-                    _authStatusMessage.value = "Authenticated with Supabase as ${res.email}"
-                    _snackbarMessage.value = "Signed in to Supabase"
-                    pullCloudDataInternal(res.userId, res.accessToken)
+            when (val res = neonClient.signIn(email.trim(), password)) {
+                is NeonAuthResult.Success -> {
+                    prefsRepo.setNeonSession(res.userId, res.email, res.sessionToken)
+                    _authStatusMessage.value = "Authenticated with Neon as ${res.email}"
+                    _snackbarMessage.value = "Signed in to Neon"
+                    pullCloudDataInternal(res.userId, res.sessionToken)
                 }
-                is SupabaseAuthResult.Message -> _authStatusMessage.value = res.info
-                is SupabaseAuthResult.Error -> _authStatusMessage.value = res.reason
+                is NeonAuthResult.Message -> _authStatusMessage.value = res.info
+                is NeonAuthResult.Error -> _authStatusMessage.value = res.reason
             }
             _isAuthBusy.value = false
         }
@@ -271,31 +272,33 @@ class AgriViewModel @JvmOverloads constructor(
         if (_isAuthBusy.value) return
         viewModelScope.launch {
             _isAuthBusy.value = true
-            when (val res = supabaseClient.sendPasswordRecovery(email.trim())) {
-                is SupabaseAuthResult.Message -> _authStatusMessage.value = res.info
-                is SupabaseAuthResult.Error -> _authStatusMessage.value = res.reason
-                is SupabaseAuthResult.Success -> Unit
+            when (val res = neonClient.sendPasswordRecovery(email.trim())) {
+                is NeonAuthResult.Message -> _authStatusMessage.value = res.info
+                is NeonAuthResult.Error -> _authStatusMessage.value = res.reason
+                is NeonAuthResult.Success -> Unit
             }
             _isAuthBusy.value = false
         }
     }
 
-    fun signOutSupabase() {
+    fun signOutNeon() {
+        val token = profile.value.neonSessionToken
         viewModelScope.launch {
-            prefsRepo.clearSupabaseSession()
-            _authStatusMessage.value = "Signed out of cloud session (local profile preserved)."
+            neonClient.signOut(token)
+            prefsRepo.clearNeonSession()
+            _authStatusMessage.value = "Signed out of Neon cloud session (local profile preserved)."
             _snackbarMessage.value = "Signed out"
         }
     }
 
-    fun syncProfileToSupabase() {
+    fun syncProfileToNeon() {
         val p = profile.value
         if (_isAuthBusy.value) return
         viewModelScope.launch {
             _isAuthBusy.value = true
-            val res = syncProfileInternal(p.supabaseUserId, p.supabaseAccessToken, p.email)
+            val res = syncProfileInternal(p.neonUserId, p.neonSessionToken, p.email)
             _authStatusMessage.value = if (res.isSuccess) {
-                "Farm profile synced to Supabase PostgreSQL."
+                "Farm profile synced to Neon Postgres."
             } else {
                 res.exceptionOrNull()?.localizedMessage ?: "Sync failed"
             }
@@ -303,27 +306,27 @@ class AgriViewModel @JvmOverloads constructor(
         }
     }
 
-    fun pullCloudDataFromSupabase() {
+    fun pullCloudDataFromNeon() {
         val p = profile.value
         if (_isAuthBusy.value) return
-        if (!SupabaseConfig.isConfigured() || p.supabaseUserId.isBlank() || p.supabaseAccessToken.isBlank()) {
-            _authStatusMessage.value = "Sign in to a configured Supabase project to pull cloud records."
+        if (!NeonConfig.isConfigured() || p.neonUserId.isBlank() || p.neonSessionToken.isBlank()) {
+            _authStatusMessage.value = "Sign in to a configured Neon backend to pull cloud records."
             return
         }
         viewModelScope.launch {
             _isAuthBusy.value = true
-            val summary = pullCloudDataInternal(p.supabaseUserId, p.supabaseAccessToken)
+            val summary = pullCloudDataInternal(p.neonUserId, p.neonSessionToken)
             _authStatusMessage.value = summary
-            _snackbarMessage.value = "Cloud data synced from Supabase"
+            _snackbarMessage.value = "Cloud data synced from Neon"
             _isAuthBusy.value = false
         }
     }
 
-    private suspend fun syncProfileInternal(userId: String, accessToken: String, email: String): Result<Unit> {
+    private suspend fun syncProfileInternal(userId: String, sessionToken: String, email: String): Result<Unit> {
         val p = profile.value
-        return supabaseClient.upsertProfileRow(
+        return neonClient.upsertProfileDocument(
             userId = userId,
-            accessToken = accessToken,
+            sessionToken = sessionToken,
             fullName = p.fullName,
             email = email.ifBlank { p.email },
             country = p.country,
@@ -343,34 +346,43 @@ class AgriViewModel @JvmOverloads constructor(
         )
     }
 
-    private suspend fun pullCloudDataInternal(userId: String, accessToken: String): String {
+    private suspend fun pullCloudDataInternal(userId: String, sessionToken: String): String {
         var syncedItems = 0
         val current = prefsRepo.profileFlow.firstOrNull() ?: profile.value
 
-        supabaseClient.fetchTableRows("profiles", accessToken, "select=*&id=eq.$userId&limit=1")
-            .getOrNull()?.optJSONObject(0)?.let { row ->
-                val updated = current.copy(
-                    fullName = row.optString("full_name").ifBlank { current.fullName },
-                    country = row.optString("country").ifBlank { current.country },
-                    region = row.optString("county").ifBlank { current.region },
-                    townLocation = row.optString("town_location").ifBlank { current.townLocation },
-                    farmSizeAcres = row.optDouble("farm_size_acres", current.farmSizeAcres),
-                    soilType = row.optString("soil_type").ifBlank { current.soilType },
-                    waterAvailability = row.optString("water_availability").ifBlank { current.waterAvailability },
-                    farmingBudgetKes = row.optDouble("farming_budget_kes", current.farmingBudgetKes),
-                    cropsCultivated = jsonArrayToSet(row.optJSONArray("crops_cultivated"), current.cropsCultivated),
-                    livestockKept = jsonArrayToSet(row.optJSONArray("livestock_kept"), current.livestockKept),
-                    farmingObjectives = jsonArrayToSet(row.optJSONArray("farming_objectives"), current.farmingObjectives),
-                    interests = jsonArrayToSet(row.optJSONArray("farming_interests"), current.interests),
-                    experienceLevel = row.optString("experience_level").ifBlank { current.experienceLevel },
-                    language = if (row.optString("preferred_language") == "sw") AppLanguage.SWAHILI else AppLanguage.ENGLISH,
-                    aiFarmContextConsent = row.optBoolean("ai_farm_context_consent", current.aiFarmContextConsent)
-                )
-                prefsRepo.updateProfile(updated)
-                syncedItems++
+        neonClient.listDocuments("profiles", sessionToken)
+            .getOrNull()?.let { docs ->
+                var matched: JSONObject? = null
+                for (i in 0 until docs.length()) {
+                    val obj = docs.optJSONObject(i)
+                    if (obj != null && (obj.optString("user_id") == userId || matched == null)) {
+                        matched = obj
+                    }
+                }
+                matched?.let { row ->
+                    val updated = current.copy(
+                        fullName = row.optString("full_name").ifBlank { current.fullName },
+                        country = row.optString("country").ifBlank { current.country },
+                        region = row.optString("county").ifBlank { current.region },
+                        townLocation = row.optString("town_location").ifBlank { current.townLocation },
+                        farmSizeAcres = row.optDouble("farm_size_acres", current.farmSizeAcres),
+                        soilType = row.optString("soil_type").ifBlank { current.soilType },
+                        waterAvailability = row.optString("water_availability").ifBlank { current.waterAvailability },
+                        farmingBudgetKes = row.optDouble("farming_budget_kes", current.farmingBudgetKes),
+                        cropsCultivated = jsonArrayToSet(row.optJSONArray("crops_cultivated"), current.cropsCultivated),
+                        livestockKept = jsonArrayToSet(row.optJSONArray("livestock_kept"), current.livestockKept),
+                        farmingObjectives = jsonArrayToSet(row.optJSONArray("farming_objectives"), current.farmingObjectives),
+                        interests = jsonArrayToSet(row.optJSONArray("farming_interests"), current.interests),
+                        experienceLevel = row.optString("experience_level").ifBlank { current.experienceLevel },
+                        language = if (row.optString("preferred_language") == "sw") AppLanguage.SWAHILI else AppLanguage.ENGLISH,
+                        aiFarmContextConsent = row.optBoolean("ai_farm_context_consent", current.aiFarmContextConsent)
+                    )
+                    prefsRepo.updateProfile(updated)
+                    syncedItems++
+                }
             }
 
-        supabaseClient.fetchTableRows("farm_crops", accessToken, "select=*&user_id=eq.$userId&order=planting_date.desc&limit=30")
+        neonClient.listDocuments("farm_crops", sessionToken)
             .getOrNull()?.let { arr ->
                 val existingKeys = farmCrops.value.map { "${it.cropName}|${it.variety}|${it.plotName}" }.toSet()
                 for (i in 0 until arr.length()) {
@@ -399,7 +411,7 @@ class AgriViewModel @JvmOverloads constructor(
                 }
             }
 
-        supabaseClient.fetchTableRows("farm_activities", accessToken, "select=*&user_id=eq.$userId&order=scheduled_at.asc&limit=40")
+        neonClient.listDocuments("farm_activities", sessionToken)
             .getOrNull()?.let { arr ->
                 val existingTitles = farmActivities.value.map { "${it.cropName}|${it.title}" }.toSet()
                 for (i in 0 until arr.length()) {
@@ -423,7 +435,7 @@ class AgriViewModel @JvmOverloads constructor(
                 }
             }
 
-        supabaseClient.fetchTableRows("saved_lessons", accessToken, "select=*&user_id=eq.$userId&order=created_at.desc&limit=30")
+        neonClient.listDocuments("saved_lessons", sessionToken)
             .getOrNull()?.let { arr ->
                 val existingTitles = savedLessons.value.map { it.title }.toSet()
                 for (i in 0 until arr.length()) {
@@ -444,7 +456,7 @@ class AgriViewModel @JvmOverloads constructor(
                 }
             }
 
-        supabaseClient.fetchTableRows("knowledge_articles", accessToken, "select=*&limit=40")
+        neonClient.listDocuments("knowledge_articles", sessionToken)
             .getOrNull()?.let { arr ->
                 val existingSlugs = knowledgeArticles.value.map { it.slug }.toSet()
                 for (i in 0 until arr.length()) {
@@ -470,7 +482,158 @@ class AgriViewModel @JvmOverloads constructor(
                 }
             }
 
-        return "Retrieved and merged $syncedItems cloud record(s) from Supabase."
+        neonClient.listDocuments("ai_conversations", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingTexts = aiMessages.value.map { "${it.role}|${it.text}" }.toSet()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val role = obj.optString("role", "assistant")
+                    val text = obj.optString("message_text")
+                    if (text.isNotBlank() && "$role|$text" !in existingTexts) {
+                        db.aiMessageDao().insert(
+                            AiMessageEntity(
+                                role = role,
+                                text = text,
+                                language = obj.optString("language", "en"),
+                                isPlaceholderNotice = obj.optBoolean("is_placeholder", false),
+                                timestampMillis = parseIsoUtc(obj.optString("created_at"))
+                            )
+                        )
+                        syncedItems++
+                    }
+                }
+            }
+
+        neonClient.listDocuments("crop_recommendations", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingKeys = savedRecommendations.value.map { "${it.recommendedCrop}|${it.county}|${it.suitabilityScore}" }.toSet()
+                val newRecs = mutableListOf<CropRecommendationRecordEntity>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val crop = obj.optString("recommended_crop")
+                    val county = obj.optString("county")
+                    val score = obj.optInt("suitability_score", 0)
+                    if (crop.isNotBlank() && "$crop|$county|$score" !in existingKeys) {
+                        newRecs += CropRecommendationRecordEntity(
+                            country = obj.optString("country", "Kenya"),
+                            county = county,
+                            soilType = obj.optString("soil_type", "Red Volcanic Loam"),
+                            waterAvailability = obj.optString("water_availability", "Seasonal Rain + Tank"),
+                            budgetKes = obj.optDouble("budget_kes", 0.0),
+                            recommendedCrop = crop,
+                            suitabilityScore = score,
+                            scoreExplanation = obj.optString("score_explanation", ""),
+                            createdAtMillis = parseIsoUtc(obj.optString("created_at"))
+                        )
+                        syncedItems++
+                    }
+                }
+                if (newRecs.isNotEmpty()) db.cropRecommendationDao().insertAll(newRecs)
+            }
+
+        neonClient.listDocuments("crop_disease_reports", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingKeys = diseaseReports.value.map { "${it.cropName}|${it.possibleIssue}" }.toSet()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val crop = obj.optString("crop_name")
+                    val analysis = runCatching { JSONObject(obj.optString("analysis_json", "{}")) }.getOrNull()
+                    val possibleIssue = analysis?.optString("possibleIssue").orEmpty().ifBlank { "Crop Inspection Report" }
+                    if (crop.isNotBlank() && "$crop|$possibleIssue" !in existingKeys) {
+                        val stepsArr = analysis?.optJSONArray("safeNextSteps")
+                        val stepsList = buildList {
+                            if (stepsArr != null) {
+                                for (j in 0 until stepsArr.length()) {
+                                    stepsArr.optString(j).takeIf { it.isNotBlank() }?.let { add(it) }
+                                }
+                            }
+                        }
+                        db.diseaseReportDao().insert(
+                            DiseaseReportEntity(
+                                cropName = crop,
+                                imageUriString = obj.optString("image_object_key").takeIf { it.isNotBlank() },
+                                possibleIssue = possibleIssue,
+                                confidenceLabel = analysis?.optString("confidenceLabel").orEmpty().ifBlank { "Synced from Neon" },
+                                visibleSymptoms = analysis?.optString("visibleSymptoms").orEmpty().ifBlank { obj.optString("symptoms_notes") },
+                                nextSteps = stepsList.joinToString("\n• ", prefix = "• "),
+                                symptomStarted = obj.optString("symptom_started", ""),
+                                wateringInfo = obj.optString("watering_info", ""),
+                                recentActivities = obj.optString("recent_activities", ""),
+                                createdAtMillis = parseIsoUtc(obj.optString("created_at"))
+                            )
+                        )
+                        syncedItems++
+                    }
+                }
+            }
+
+        neonClient.listDocuments("farm_expenses", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingKeys = farmFinancials.value.filter { it.type == "EXPENSE" }.map { "${it.title}|${it.amountKes.toInt()}" }.toSet()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val title = obj.optString("title")
+                    val amount = obj.optDouble("amount", 0.0)
+                    if (title.isNotBlank() && "$title|${amount.toInt()}" !in existingKeys) {
+                        db.farmFinancialDao().insert(
+                            FarmFinancialEntity(
+                                type = "EXPENSE",
+                                category = obj.optString("category", "General"),
+                                title = title,
+                                amountKes = amount,
+                                dateMillis = parseIsoUtc(obj.optString("created_at"))
+                            )
+                        )
+                        syncedItems++
+                    }
+                }
+            }
+
+        neonClient.listDocuments("farm_income", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingKeys = farmFinancials.value.filter { it.type == "INCOME" }.map { "${it.title}|${it.amountKes.toInt()}" }.toSet()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val title = obj.optString("title")
+                    val amount = obj.optDouble("amount", 0.0)
+                    if (title.isNotBlank() && "$title|${amount.toInt()}" !in existingKeys) {
+                        db.farmFinancialDao().insert(
+                            FarmFinancialEntity(
+                                type = "INCOME",
+                                category = obj.optString("category", "Harvest Sales"),
+                                title = title,
+                                amountKes = amount,
+                                dateMillis = parseIsoUtc(obj.optString("created_at"))
+                            )
+                        )
+                        syncedItems++
+                    }
+                }
+            }
+
+        neonClient.listDocuments("expert_consultations", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingSummaries = expertReferrals.value.map { it.summary }.toSet()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val question = obj.optString("question")
+                    if (question.isNotBlank() && existingSummaries.none { it in question || question in it }) {
+                        db.expertReferralDao().insert(
+                            ExpertReferralEntity(
+                                cropName = "Farm Consultation",
+                                region = current.region,
+                                summary = question,
+                                status = obj.optString("status", "open"),
+                                createdAtMillis = parseIsoUtc(obj.optString("created_at"))
+                            )
+                        )
+                        syncedItems++
+                    }
+                }
+            }
+
+        val realtimeCount = neonClient.fetchRealtimeEvents(0L, sessionToken).getOrNull()?.length() ?: 0
+        return "Retrieved and merged $syncedItems cloud record(s) from Neon ($realtimeCount realtime event(s))."
     }
 
     // AI Assistant & Saved Learning Library
@@ -505,6 +668,20 @@ class AgriViewModel @JvmOverloads constructor(
                         isPlaceholderNotice = response.isPlaceholder
                     )
                 )
+                syncRowIfAuthenticated("ai_conversations") { uid ->
+                    put("user_id", uid)
+                    put("role", "user")
+                    put("message_text", trimmed)
+                    put("language", currentProfile.language.code)
+                    put("is_placeholder", false)
+                }
+                syncRowIfAuthenticated("ai_conversations") { uid ->
+                    put("user_id", uid)
+                    put("role", "assistant")
+                    put("message_text", response.answer)
+                    put("language", currentProfile.language.code)
+                    put("is_placeholder", response.isPlaceholder)
+                }
             } finally {
                 _isAiThinking.value = false
             }
@@ -538,13 +715,20 @@ class AgriViewModel @JvmOverloads constructor(
 
     fun deleteSavedLesson(id: Long) {
         viewModelScope.launch {
+            val lesson = db.savedLessonDao().getById(id)
             db.savedLessonDao().deleteById(id)
+            if (lesson != null) {
+                deleteRowIfAuthenticated("saved_lessons", key = lesson.title)
+            }
             _snackbarMessage.value = "Removed from Saved Lessons"
         }
     }
 
     fun clearAiHistory() {
-        viewModelScope.launch { db.aiMessageDao().clearAll() }
+        viewModelScope.launch {
+            db.aiMessageDao().clearAll()
+            deleteRowIfAuthenticated("ai_conversations")
+        }
     }
 
     // Smart Crop Recommendations Persistence
@@ -584,7 +768,7 @@ class AgriViewModel @JvmOverloads constructor(
                         put("nutrientManagement", rec.nutrientManagement)
                         put("estimatedCost", rec.estimatedStartupCostRange)
                         put("marketOpportunities", rec.crop.marketOpportunities)
-                    })
+                    }.toString())
                 }
             }
             _snackbarMessage.value = "Top ${recs.size} crop recommendations saved"
@@ -629,6 +813,22 @@ class AgriViewModel @JvmOverloads constructor(
                         recentActivities = recentActivities
                     )
                 )
+                val uploadedObjectKey = if (!imageBase64.isNullOrBlank() &&
+                    NeonConfig.isConfigured() &&
+                    currentProfile.neonSessionToken.isNotBlank()
+                ) {
+                    runCatching { Base64.decode(imageBase64, Base64.DEFAULT) }
+                        .getOrNull()
+                        ?.let { bytes ->
+                            neonClient.uploadPhotoToObjectStorage(
+                                bucket = "crop-photos",
+                                fileName = "${cropName.ifBlank { "crop" }.lowercase()}-inspection.jpg",
+                                bytes = bytes,
+                                sessionToken = currentProfile.neonSessionToken
+                            ).getOrNull()
+                        }.orEmpty()
+                } else ""
+
                 syncRowIfAuthenticated("crop_disease_reports") { uid ->
                     put("user_id", uid)
                     put("crop_name", cropName.ifBlank { "General Crop" })
@@ -637,12 +837,13 @@ class AgriViewModel @JvmOverloads constructor(
                     put("watering_info", wateringInfo)
                     put("recent_activities", recentActivities)
                     put("uncertainty_level", result.uncertaintyLevel)
+                    put("image_object_key", uploadedObjectKey)
                     put("analysis_json", JSONObject().apply {
                         put("possibleIssue", result.possibleIssue)
                         put("confidenceLabel", result.confidenceLabel)
                         put("visibleSymptoms", result.visibleSymptoms)
                         put("safeNextSteps", JSONArray(result.safeNextSteps))
-                    })
+                    }.toString())
                 }
             } finally {
                 _isAnalyzingDisease.value = false
@@ -670,7 +871,13 @@ class AgriViewModel @JvmOverloads constructor(
     }
 
     fun deleteDiseaseReport(id: Long) {
-        viewModelScope.launch { db.diseaseReportDao().deleteById(id) }
+        viewModelScope.launch {
+            val report = db.diseaseReportDao().getById(id)
+            db.diseaseReportDao().deleteById(id)
+            if (report != null) {
+                deleteRowIfAuthenticated("crop_disease_reports", key = report.cropName)
+            }
+        }
     }
 
     // Academy Progress, Knowledge Base & Admin CMS
@@ -765,7 +972,15 @@ class AgriViewModel @JvmOverloads constructor(
     fun verifyKnowledgeArticle(id: Long, status: String) {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         viewModelScope.launch {
+            val article = db.knowledgeArticleDao().getById(id)
             db.knowledgeArticleDao().updateVerification(id, status, today)
+            if (article != null) {
+                patchRowIfAuthenticated("knowledge_articles") {
+                    put("slug", article.slug)
+                    put("verification_status", toDbVerificationStatus(status))
+                    put("last_reviewed_date", today)
+                }
+            }
             _snackbarMessage.value = "Verification status updated ($today)"
         }
     }
@@ -871,12 +1086,33 @@ class AgriViewModel @JvmOverloads constructor(
 
     fun advanceCropStage(id: Long, nextStage: String, status: String) {
         viewModelScope.launch {
+            val existing = db.farmCropDao().getById(id)
             db.farmCropDao().updateStageAndStatus(id, nextStage, status)
+            if (existing != null) {
+                patchRowIfAuthenticated("farm_crops") {
+                    put("crop_name", existing.cropName)
+                    put("variety", existing.variety)
+                    put("farm_location", existing.plotName)
+                    put("growth_stage", nextStage)
+                    put("status", status)
+                }
+            }
         }
     }
 
     fun deleteFarmCrop(id: Long) {
-        viewModelScope.launch { db.farmCropDao().deleteById(id) }
+        viewModelScope.launch {
+            val existing = db.farmCropDao().getById(id)
+            db.farmCropDao().deleteById(id)
+            if (existing != null) {
+                deleteRowIfAuthenticated(
+                    "farm_crops",
+                    key = existing.cropName,
+                    secondary = existing.variety,
+                    tertiary = existing.plotName
+                )
+            }
+        }
     }
 
     fun addFarmActivity(
@@ -933,23 +1169,43 @@ class AgriViewModel @JvmOverloads constructor(
             } else {
                 FarmReminderNotifier.cancelReminder(getApplication(), activity.id)
             }
+            patchRowIfAuthenticated("farm_activities") {
+                put("crop_name", activity.cropName)
+                put("title", activity.title)
+                put("category", activity.category)
+                put("scheduled_at", toIsoUtc(activity.scheduledDateMillis))
+                put("is_completed", activity.isCompleted)
+                put("notes", activity.notes)
+            }
             _snackbarMessage.value = "Activity updated"
         }
     }
 
     fun toggleActivityCompleted(id: Long, completed: Boolean) {
         viewModelScope.launch {
+            val existing = db.farmActivityDao().getById(id)
             db.farmActivityDao().setCompleted(id, completed)
             if (completed) {
                 FarmReminderNotifier.cancelReminder(getApplication(), id)
+            }
+            if (existing != null) {
+                patchRowIfAuthenticated("farm_activities") {
+                    put("crop_name", existing.cropName)
+                    put("title", existing.title)
+                    put("is_completed", completed)
+                }
             }
         }
     }
 
     fun deleteActivity(id: Long) {
         viewModelScope.launch {
+            val existing = db.farmActivityDao().getById(id)
             FarmReminderNotifier.cancelReminder(getApplication(), id)
             db.farmActivityDao().deleteById(id)
+            if (existing != null) {
+                deleteRowIfAuthenticated("farm_activities", key = existing.cropName, secondary = existing.title)
+            }
         }
     }
 
@@ -977,7 +1233,14 @@ class AgriViewModel @JvmOverloads constructor(
     }
 
     fun deleteFinancialEntry(id: Long) {
-        viewModelScope.launch { db.farmFinancialDao().deleteById(id) }
+        viewModelScope.launch {
+            val existing = db.farmFinancialDao().getById(id)
+            db.farmFinancialDao().deleteById(id)
+            if (existing != null) {
+                val table = if (existing.type == "INCOME") "farm_income" else "farm_expenses"
+                deleteRowIfAuthenticated(table, key = existing.title)
+            }
+        }
     }
 
     // Market Prices
@@ -1084,13 +1347,41 @@ class AgriViewModel @JvmOverloads constructor(
         viewModelScope.launch { db.communityDao().clearPostReports(postId) }
     }
 
-    private suspend fun syncRowIfAuthenticated(tableName: String, buildPayload: JSONObject.(String) -> Unit) {
+    private suspend fun syncRowIfAuthenticated(
+        collectionId: String,
+        buildPayload: JSONObject.(String) -> Unit
+    ) {
         val p = profile.value
-        if (!SupabaseConfig.isConfigured() || p.supabaseUserId.isBlank() || p.supabaseAccessToken.isBlank()) {
+        if (!NeonConfig.isConfigured() || p.neonUserId.isBlank() || p.neonSessionToken.isBlank()) {
             return
         }
-        val payload = JSONObject().apply { buildPayload(p.supabaseUserId) }
-        supabaseClient.insertTableRow(tableName, p.supabaseAccessToken, payload)
+        val payload = JSONObject().apply { buildPayload(p.neonUserId) }
+        neonClient.createDocument(collectionId, p.neonSessionToken, payload)
+    }
+
+    private suspend fun patchRowIfAuthenticated(
+        collectionId: String,
+        buildPayload: JSONObject.() -> Unit
+    ) {
+        val p = profile.value
+        if (!NeonConfig.isConfigured() || p.neonUserId.isBlank() || p.neonSessionToken.isBlank()) {
+            return
+        }
+        val payload = JSONObject().apply(buildPayload)
+        neonClient.patchDocument(collectionId, p.neonSessionToken, payload)
+    }
+
+    private suspend fun deleteRowIfAuthenticated(
+        collectionId: String,
+        key: String = "",
+        secondary: String = "",
+        tertiary: String = ""
+    ) {
+        val p = profile.value
+        if (!NeonConfig.isConfigured() || p.neonUserId.isBlank() || p.neonSessionToken.isBlank()) {
+            return
+        }
+        neonClient.deleteDocument(collectionId, p.neonSessionToken, key, secondary, tertiary)
     }
 
     private fun toIsoUtc(millis: Long): String {

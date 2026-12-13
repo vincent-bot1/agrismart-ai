@@ -33,7 +33,7 @@ data class CropRecommendation(
 
 object CropRecommenderEngine {
 
-    fun recommend(input: RecommendationInput): List<CropRecommendation> {
+    fun recommend(input: RecommendationInput, limit: Int = 6): List<CropRecommendation> {
         val crops = CropCatalog.allCrops
         val preferredTokens = input.preferredCrops.lowercase().split(",", " ").map { it.trim() }.filter { it.length >= 3 }
         val budgetPerAcre = if (input.landSizeAcres > 0) input.budgetKes / input.landSizeAcres else input.budgetKes
@@ -209,6 +209,6 @@ object CropRecommenderEngine {
                 riskLevel = if (crop.id in setOf("tomatoes", "potatoes", "capsicum", "watermelons")) "Higher (Perishable / Pest-sensitive)" else "Moderate",
                 relatedLessonTitle = relatedLesson
             )
-        }.sortedByDescending { it.suitabilityScore }.take(6)
+        }.sortedByDescending { it.suitabilityScore }.take(limit.coerceIn(1, crops.size))
     }
 }
