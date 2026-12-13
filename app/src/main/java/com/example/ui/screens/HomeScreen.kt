@@ -1,0 +1,648 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Agriculture
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Landscape
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.catalog.AcademyCatalog
+import com.example.data.catalog.CropRecommenderEngine
+import com.example.data.catalog.RecommendationInput
+import com.example.data.local.AiMessageEntity
+import com.example.data.local.AppLanguage
+import com.example.data.local.CropRecommendationRecordEntity
+import com.example.data.local.FarmActivityEntity
+import com.example.data.local.FarmCropEntity
+import com.example.data.local.FarmFinancialEntity
+import com.example.data.local.FarmerProfile
+import com.example.data.local.LessonProgressEntity
+import com.example.data.weather.WeatherUiState
+import com.example.i18n.AppStrings
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.TagPill
+import com.example.ui.navigation.Routes
+
+private data class ModuleTile(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val route: String,
+    val tag: String
+)
+
+@Composable
+fun HomeScreen(
+    profile: FarmerProfile,
+    weatherState: WeatherUiState,
+    activeCrops: List<FarmCropEntity>,
+    activities: List<FarmActivityEntity>,
+    lessonProgress: Map<String, LessonProgressEntity>,
+    financials: List<FarmFinancialEntity> = emptyList(),
+    aiMessages: List<AiMessageEntity> = emptyList(),
+    savedRecommendations: List<CropRecommendationRecordEntity> = emptyList(),
+    customCoursesCount: Int = 0,
+    onNavigate: (String) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit
+) {
+    val s = AppStrings.get(profile.language)
+    val isSw = profile.language == AppLanguage.SWAHILI
+    val completedLessons = lessonProgress.values.count { it.completed }
+    val totalLessons = AcademyCatalog.allLessons.size + customCoursesCount
+    val pendingTasks = activities.filter { !it.isCompleted }.take(3)
+    val overdueCount = activities.count { !it.isCompleted && it.scheduledDateMillis < System.currentTimeMillis() }
+
+    val topRecs = remember(profile) {
+        CropRecommenderEngine.recommend(
+            RecommendationInput(
+                country = profile.country,
+                county = profile.region,
+                locationNote = profile.townLocation,
+                landSizeAcres = profile.farmSizeAcres,
+                soilType = profile.soilType,
+                waterAvailability = profile.waterAvailability,
+                budgetKes = profile.farmingBudgetKes,
+                preferredCrops = profile.cropsCultivated.joinToString(", "),
+                experienceLevel = profile.experienceLevel
+            )
+        ).take(2)
+    }
+
+    val totalIncomeKes = financials.filter { it.type == "INCOME" }.sumOf { it.amountKes }
+    val totalExpenseKes = financials.filter { it.type == "EXPENSE" }.sumOf { it.amountKes }
+    val netBalanceKes = totalIncomeKes - totalExpenseKes
+    val latestAiAnswer = aiMessages.lastOrNull { it.role == "assistant" }
+    val nextLesson = AcademyCatalog.allLessons.firstOrNull { lessonProgress[it.id]?.completed != true }
+        ?: AcademyCatalog.allLessons.firstOrNull()
+
+    val weatherAlertText = when (weatherState) {
+        is WeatherUiState.Verified -> {
+            val r = weatherState.report
+            val rainProb = r.weeklyForecast.firstOrNull()?.rainProbabilityPct ?: 0
+            when {
+                r.humidityPct >= 78 || rainProb >= 65 -> if (isSw) {
+                    "Tahadhari ya Hali ya Hewa (${profile.region}): Unyevu mwingi (${r.humidityPct}%) na uwezekano wa mvua (${rainProb}%). Kagua ukungu wa mapema kwenye nyanya na viazi."
+                } else {
+                    "Weather Alert (${profile.region}): High humidity (${r.humidityPct}%) & ${rainProb}% rain chance — scout tomatoes/potatoes for fungal blight and avoid late overhead watering."
+                }
+                r.temperatureC >= 29 -> if (isSw) {
+                    "Tahadhari ya Joto (${profile.region}): ${r.temperatureC}°C. Mwagilia mapema asubuhi na ongeza matandazo."
+                } else {
+                    "Dry-Heat Advisory (${profile.region}): ${r.temperatureC}°C — irrigate early morning and apply dry mulch to conserve soil moisture."
+                }
+                else -> r.alerts.firstOrNull()
+            }
+        }
+        else -> null
+    }
+
+    val modules = listOf(
+        ModuleTile(s.navAiAssistant, if (isSw) "Uliza maswali" else "Ask farming AI", Icons.Default.SmartToy, Routes.AI_ASSISTANT, "tile_ai"),
+        ModuleTile(s.navRecommender, if (isSw) "Ushauri wa mazao" else "9-factor match", Icons.Default.AutoAwesome, Routes.RECOMMENDER, "tile_recommender"),
+        ModuleTile(s.navCrops, if (isSw) "Mazao 20+" else "20 crops guide", Icons.Default.Eco, Routes.CROPS, "tile_crops"),
+        ModuleTile(s.navLivestock, if (isSw) "Mifugo 11" else "11 species", Icons.Default.Pets, Routes.LIVESTOCK, "tile_livestock"),
+        ModuleTile(s.navDiseaseId, if (isSw) "Kagua picha" else "Plant Doctor", Icons.Default.BugReport, Routes.DISEASE_ID, "tile_disease"),
+        ModuleTile(s.navAcademy, "$completedLessons/$totalLessons", Icons.Default.School, Routes.ACADEMY, "tile_academy"),
+        ModuleTile(s.navWeather, profile.region, Icons.Default.Cloud, Routes.WEATHER, "tile_weather"),
+        ModuleTile(s.navPlanner, "${activeCrops.size} " + if (isSw) "mazao" else "crops", Icons.Default.CalendarMonth, Routes.PLANNER, "tile_planner"),
+        ModuleTile(s.navMarket, if (isSw) "Bei za ${profile.currency.code}" else "${profile.currency.code} & buyers", Icons.Default.Storefront, Routes.MARKET, "tile_market"),
+        ModuleTile(s.navCalculator, if (isSw) "Faida & Mavuno" else "P&L & Forecast", Icons.Default.Calculate, Routes.CALCULATOR, "tile_calc"),
+        ModuleTile(s.navCommunity, if (isSw) "Jukwaa" else "Farmer forum", Icons.Default.Forum, Routes.COMMUNITY, "tile_community"),
+        ModuleTile(s.navMyFarm, profile.farmName, Icons.Default.Landscape, Routes.MY_FARM, "tile_myfarm"),
+        ModuleTile(s.navSettings, if (profile.isAdminRole) "Settings & Admin" else if (isSw) "Mandhari" else "Theme & Lang", Icons.Default.Settings, Routes.SETTINGS, "tile_settings")
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Hero Banner Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Box(modifier = Modifier.height(190.dp).fillMaxWidth()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_hero_farm),
+                        contentDescription = "AgriSmart AI Farm Landscape",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.25f),
+                                        Color.Black.copy(alpha = 0.78f)
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TagPill(
+                                text = "${profile.region}, ${profile.country}",
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = profile.language == AppLanguage.ENGLISH,
+                                    onClick = { onLanguageChange(AppLanguage.ENGLISH) },
+                                    label = { Text("EN") },
+                                    modifier = Modifier.testTag("lang_en_chip")
+                                )
+                                FilterChip(
+                                    selected = profile.language == AppLanguage.SWAHILI,
+                                    onClick = { onLanguageChange(AppLanguage.SWAHILI) },
+                                    label = { Text("SW") },
+                                    modifier = Modifier.testTag("lang_sw_chip")
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = "${s.welcomeBack}, ${profile.fullName.substringBefore(" ")}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${profile.farmName} • ${profile.farmSizeAcres} acres • ${profile.soilType}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Agricultural Alerts (Weather + Overdue Tasks)
+        if (weatherAlertText != null || overdueCount > 0) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigate(if (overdueCount > 0) Routes.PLANNER else Routes.WEATHER) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                            Text(
+                                if (isSw) "Tahadhari za Kilimo" else "Agricultural Alerts",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        weatherAlertText?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (overdueCount > 0) {
+                            Text(
+                                if (isSw) "Una kazi $overdueCount zilizopita muda wake kwenye Mpango wa Shamba."
+                                else "$overdueCount farm calendar task(s) are due now — tap to review.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Weather Summary Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigate(Routes.WEATHER) }
+                    .testTag("home_weather_card"),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(s.weatherNow + " • ${profile.region}", style = MaterialTheme.typography.titleSmall)
+                        when (weatherState) {
+                            is WeatherUiState.Loading -> Text(
+                                if (isSw) "Inapakia hali ya hewa..." else "Fetching verified weather...",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            is WeatherUiState.Verified -> {
+                                val r = weatherState.report
+                                Text(
+                                    "${r.temperatureC}°C • ${r.conditionLabel} • ${r.humidityPct}% RH",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    r.providerName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            is WeatherUiState.Unavailable -> Text(
+                                if (isSw) "Hali ya hewa haipatikani nje ya mtandao" else "Offline — tap to retry verified forecast",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // My Crops & Growth Progress
+        if (activeCrops.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = if (isSw) "Mazao Yangu na Ukuaji" else "My Crops & Growth Progress",
+                    trailing = {
+                        Text(
+                            if (isSw) "Mpango" else "Manage",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { onNavigate(Routes.PLANNER) }.padding(4.dp)
+                        )
+                    }
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    activeCrops.take(3).forEach { crop ->
+                        val elapsedDays = (((System.currentTimeMillis() - crop.plantingDateMillis) / 86_400_000L).toInt()).coerceAtLeast(0)
+                        val progress = (elapsedDays.toFloat() / crop.expectedHarvestDays.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Routes.PLANNER) }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${crop.cropName} (${crop.variety})", style = MaterialTheme.typography.titleSmall)
+                                    TagPill(text = "Day $elapsedDays/${crop.expectedHarvestDays}")
+                                }
+                                Text("${crop.plotName} • ${crop.growthStage} • ${crop.irrigationMethod}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(MaterialTheme.shapes.small)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Personalized Crop Recommendations
+        item {
+            SectionHeader(
+                title = if (isSw) "Mapendekezo ya Mazao Kwako" else "Personalized Crop Matches",
+                subtitle = "${profile.region} • ${profile.soilType} • ${profile.waterAvailability}",
+                trailing = {
+                    Text(
+                        if (isSw) "Linganisha" else "Explore",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onNavigate(Routes.RECOMMENDER) }.padding(4.dp)
+                    )
+                }
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val displayItems = if (savedRecommendations.isNotEmpty()) {
+                    savedRecommendations.take(2).map { it.recommendedCrop to it.suitabilityScore }
+                } else {
+                    topRecs.map { it.crop.name to it.suitabilityScore }
+                }
+                displayItems.forEach { (cropName, score) ->
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onNavigate(Routes.RECOMMENDER) },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(cropName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Match: $score%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(if (savedRecommendations.isNotEmpty()) "Saved fit" else "Profile match", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Farm Performance Summary & Canvas Chart
+        item {
+            val incomeColor = MaterialTheme.colorScheme.primary
+            val expenseColor = MaterialTheme.colorScheme.error
+            val trackColor = MaterialTheme.colorScheme.surfaceVariant
+            val fmtNet = String.format(java.util.Locale.US, "%,.0f", netBalanceKes)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigate(Routes.CALCULATOR) }
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (isSw) "Muhtasari wa Utendaji wa Shamba" else "Farm Performance Summary", style = MaterialTheme.typography.titleSmall)
+                        TagPill(text = "Net: KES $fmtNet")
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Active Crops: ${activeCrops.count { it.status == "Active" }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Open Tasks: ${activities.count { !it.isCompleted }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Lessons: $completedLessons/$totalLessons", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val maxVal = maxOf(totalIncomeKes, totalExpenseKes, 1.0).toFloat()
+                    Canvas(modifier = Modifier.fillMaxWidth().height(34.dp)) {
+                        val barH = 12.dp.toPx()
+                        val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        drawRoundRect(trackColor, Offset(0f, 0f), Size(size.width, barH), radius)
+                        drawRoundRect(incomeColor, Offset(0f, 0f), Size(size.width * (totalIncomeKes.toFloat() / maxVal).coerceIn(0f, 1f), barH), radius)
+                        val y2 = barH + 8.dp.toPx()
+                        drawRoundRect(trackColor, Offset(0f, y2), Size(size.width, barH), radius)
+                        drawRoundRect(expenseColor, Offset(0f, y2), Size(size.width * (totalExpenseKes.toFloat() / maxVal).coerceIn(0f, 1f), barH), radius)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Income: KES ${totalIncomeKes.toInt()}", style = MaterialTheme.typography.labelSmall, color = incomeColor)
+                        Text("Expenses: KES ${totalExpenseKes.toInt()}", style = MaterialTheme.typography.labelSmall, color = expenseColor)
+                    }
+                }
+            }
+        }
+
+        // Recent AI Consultation & Recommended Lesson
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Card(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onNavigate(Routes.AI_ASSISTANT) }
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (isSw) "Ushauri wa AI" else "Recent AI Lesson", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = latestAiAnswer?.text?.take(95)?.plus("...")
+                                ?: if (isSw) "Uliza Mwalimu wa AI kuhusu nyanya, mahindi, au mifugo."
+                                else "Ask the AI Teacher about crops, soil, irrigation, or poultry.",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Card(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onNavigate(Routes.ACADEMY) }
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (isSw) "Somo Linalofuata" else "Recommended Lesson", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = nextLesson?.title ?: "AgriSmart Academy",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = nextLesson?.sourceCitation ?: "KALRO / FAO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // 13-Module Grid
+        item {
+            SectionHeader(
+                title = s.quickModules,
+                subtitle = if (isSw) "Chagua sehemu unayotaka kufungua" else "Tap any tool to learn, plan, or inspect",
+                trailing = if (profile.isAdminRole) {
+                    {
+                        TagPill(text = "Admin", containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    }
+                } else null
+            )
+        }
+
+        items(modules.chunked(2).size) { rowIndex ->
+            val pair = modules.chunked(2)[rowIndex]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                pair.forEach { tile ->
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onNavigate(tile.route) }
+                            .testTag(tile.tag),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = tile.icon,
+                                        contentDescription = tile.title,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = tile.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = tile.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        if (profile.isAdminRole) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigate(Routes.ADMIN) }
+                        .testTag("tile_admin"),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(s.navAdmin, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (isSw) "Dhibiti jamii, bei za soko na takwimu" else "Manage community moderation, market entries & analytics",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Upcoming Tasks
+        item {
+            SectionHeader(
+                title = s.todayTasks,
+                trailing = {
+                    Text(
+                        text = if (isSw) "Fungua Mpango" else "Open Planner",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable { onNavigate(Routes.PLANNER) }
+                            .padding(8.dp)
+                    )
+                }
+            )
+            if (pendingTasks.isEmpty()) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Agriculture, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            if (isSw) "Hakuna kazi zilizopangwa. Gusa Mpango wa Shamba kuongeza ratiba."
+                            else "No pending tasks yet. Tap Farm Planner to schedule planting, irrigation, or harvests.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pendingTasks.forEach { task ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Routes.PLANNER) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(task.title, style = MaterialTheme.typography.titleSmall)
+                                    Text("${task.cropName} • ${task.category}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TagPill(text = task.category)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
