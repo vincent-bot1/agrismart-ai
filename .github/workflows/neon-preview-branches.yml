@@ -53,9 +53,12 @@ jobs:
           api_key: ${{ secrets.NEON_API_KEY }}
           expires_at: ${{ env.EXPIRES_AT }}
       - name: Run Migrations on Preview Branch
-        run: psql "$DATABASE_URL" -f neon-backend/migrations/001_agrismart_neon.sql
+        run: |
+          psql "$DATABASE_URL_UNPOOLED" -f neon-backend/migrations/001_agrismart_neon.sql
+          psql "$DATABASE_URL_UNPOOLED" -f neon-backend/migrations/002_production_platform.sql
+          psql "$DATABASE_URL_UNPOOLED" -f neon-backend/migrations/003_global_intelligence.sql
         env:
-          DATABASE_URL: ${{ steps.create_neon_branch.outputs.db_url_with_pooler }}
+          DATABASE_URL_UNPOOLED: ${{ steps.create_neon_branch.outputs.db_url }}
       - name: Post Schema Diff Comment to PR
         uses: neondatabase/schema-diff-action@v1
         with:

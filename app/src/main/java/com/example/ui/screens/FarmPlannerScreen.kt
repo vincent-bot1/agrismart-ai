@@ -66,6 +66,7 @@ import com.example.data.local.AppLanguage
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
 import com.example.data.local.FarmFinancialEntity
+import com.example.data.local.FarmLivestockEntity
 import com.example.i18n.AppStrings
 import com.example.notifications.FarmReminderNotifier
 import com.example.ui.components.AgriSubTopBar
@@ -89,6 +90,7 @@ private val ACTIVITY_CATEGORIES = listOf(
 fun FarmPlannerScreen(
     language: AppLanguage,
     crops: List<FarmCropEntity>,
+    livestock: List<FarmLivestockEntity> = emptyList(),
     activities: List<FarmActivityEntity>,
     financials: List<FarmFinancialEntity>,
     onAddCrop: (
@@ -104,7 +106,26 @@ fun FarmPlannerScreen(
         autoGenerateTasks: Boolean
     ) -> Unit,
     onAdvanceCropStage: (Long, String, String) -> Unit,
+    onUpdateCropHarvest: (
+        id: Long,
+        stage: String,
+        status: String,
+        waterUsageLiters: Double,
+        actualYieldKg: Double?,
+        harvestNotes: String
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteCrop: (Long) -> Unit,
+    onAddLivestock: (
+        species: String,
+        herdName: String,
+        headCount: Int,
+        purpose: String,
+        housingType: String,
+        vaccinationNotes: String,
+        vaccineDaysAhead: Int?
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUpdateLivestockHealth: (Long, String, Int) -> Unit = { _, _, _ -> },
+    onDeleteLivestock: (Long) -> Unit = {},
     onAddActivity: (crop: String, title: String, category: String, daysFromNow: Int, reminder: Boolean) -> Unit,
     onUpdateActivity: (FarmActivityEntity) -> Unit,
     onToggleActivity: (Long, Boolean) -> Unit,
@@ -155,17 +176,22 @@ fun FarmPlannerScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text(if (isSw) "Mazao (${crops.size})" else "My Crops (${crops.size})") }
+                    text = { Text(if (isSw) "Mazao (${crops.size})" else "Crops (${crops.size})", maxLines = 1) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text(if (isSw) "Kalenda (${activities.size})" else "Calendar (${activities.size})") }
+                    text = { Text(if (isSw) "Mifugo (${livestock.size})" else "Stock (${livestock.size})", maxLines = 1) }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text(if (isSw) "Fedha" else "Ledger") }
+                    text = { Text(if (isSw) "Kazi (${activities.size})" else "Tasks (${activities.size})", maxLines = 1) }
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    text = { Text(if (isSw) "Fedha" else "Ledger", maxLines = 1) }
                 )
             }
 
@@ -189,12 +215,64 @@ fun FarmPlannerScreen(
                                 crop = crop,
                                 dateFmt = dateFmt,
                                 onAdvanceCropStage = onAdvanceCropStage,
+                                onUpdateCropHarvest = onUpdateCropHarvest,
                                 onDeleteCrop = onDeleteCrop
                             )
                         }
                     }
 
                     1 -> {
+                        if (livestock.isEmpty()) {
+                            item {
+                                EmptyPlannerCard(
+                                    if (isSw) "Bofya + kusajili mifugo yako (ng'ombe, kuku, mbuzi) na ratiba ya chanjo."
+                                    else "Tap + to register poultry flocks, dairy herds, goats, or bees with vaccination reminder dates."
+                                )
+                            }
+                        }
+                        items(livestock, key = { "herd_${it.id}" }) { herd ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${herd.species} — ${herd.herdName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        TagPill(text = "${herd.headCount} head")
+                                    }
+                                    Text("${herd.purpose} • ${herd.housingType} • Status: ${herd.healthStatus}", style = MaterialTheme.typography.bodySmall)
+                                    if (herd.vaccinationNotes.isNotBlank()) {
+                                        Text("Vaccines: ${herd.vaccinationNotes}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    herd.nextVaccinationAtMillis?.let { nextVac ->
+                                        Text(
+                                            "Next Vaccine Check: ${dateFmt.format(Date(nextVac))}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(onClick = {
+                                            val nextHealth = if (herd.healthStatus == "Healthy") "Needs Vet Check" else "Healthy"
+                                            onUpdateLivestockHealth(herd.id, nextHealth, herd.headCount)
+                                        }) {
+                                            Text(if (herd.healthStatus == "Healthy") "Flag Vet Check" else "Mark Healthy")
+                                        }
+                                        IconButton(onClick = { onDeleteLivestock(herd.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete livestock")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             item {
                                 Card(
@@ -346,7 +424,17 @@ fun FarmPlannerScreen(
                     showAddDialog = false
                 }
             )
-            1 -> AddActivityDialog(
+            1 -> AddLivestockDialog(
+                onDismiss = { showAddDialog = false },
+                onSave = { species, herdName, count, purpose, housing, notes, vacDays ->
+                    if (vacDays != null && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    onAddLivestock(species, herdName, count, purpose, housing, notes, vacDays)
+                    showAddDialog = false
+                }
+            )
+            2 -> AddActivityDialog(
                 onDismiss = { showAddDialog = false },
                 onSave = { crop, title, cat, days, rem ->
                     if (rem && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -383,9 +471,11 @@ private fun CropLifecycleCard(
     crop: FarmCropEntity,
     dateFmt: SimpleDateFormat,
     onAdvanceCropStage: (Long, String, String) -> Unit,
+    onUpdateCropHarvest: (Long, String, String, Double, Double?, String) -> Unit,
     onDeleteCrop: (Long) -> Unit
 ) {
     var expandedStages by remember(crop.id) { mutableStateOf(false) }
+    var showHarvestDialog by remember(crop.id) { mutableStateOf(false) }
     val elapsedDays = (((System.currentTimeMillis() - crop.plantingDateMillis) / 86_400_000L).toInt()).coerceAtLeast(0)
     val totalDays = crop.expectedHarvestDays.coerceAtLeast(1)
     val progress = (elapsedDays.toFloat() / totalDays.toFloat()).coerceIn(0f, 1f)
@@ -420,6 +510,14 @@ private fun CropLifecycleCard(
                 "Method: ${crop.plantingMethod} • Water: ${crop.irrigationMethod}",
                 style = MaterialTheme.typography.bodySmall
             )
+            if (crop.waterUsageLiters > 0.0 || crop.actualYieldKg != null) {
+                Text(
+                    "Performance Logged: Water ${"%,.0f".format(crop.waterUsageLiters)} L" +
+                        (crop.actualYieldKg?.let { " • Actual Harvest ${"%,.0f".format(it)} kg" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -479,18 +577,67 @@ private fun CropLifecycleCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (crop.growthStage != "Harvested") {
-                    OutlinedButton(onClick = { onAdvanceCropStage(crop.id, nextStage, nextStatus) }) {
-                        Text("Mark Stage -> $nextStage")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (crop.growthStage != "Harvested") {
+                        OutlinedButton(onClick = { onAdvanceCropStage(crop.id, nextStage, nextStatus) }) {
+                            Text("Next: $nextStage")
+                        }
+                    } else {
+                        TagPill(text = "Harvested")
                     }
-                } else {
-                    TagPill(text = "Harvest Recorded")
+                    OutlinedButton(onClick = { showHarvestDialog = true }) {
+                        Text("Log kg / Water")
+                    }
                 }
                 IconButton(onClick = { onDeleteCrop(crop.id) }) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete crop")
                 }
             }
         }
+    }
+
+    if (showHarvestDialog) {
+        var waterText by remember(crop.id) { mutableStateOf(if (crop.waterUsageLiters > 0) crop.waterUsageLiters.toInt().toString() else "0") }
+        var yieldText by remember(crop.id) { mutableStateOf(crop.actualYieldKg?.toInt()?.toString() ?: "") }
+        var hNotes by remember(crop.id) { mutableStateOf(crop.harvestNotes) }
+        var markHarvested by remember(crop.id) { mutableStateOf(crop.growthStage == "Harvested") }
+
+        AlertDialog(
+            onDismissRequest = { showHarvestDialog = false },
+            title = { Text("Log Water & Harvest (${crop.cropName})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        waterText, { waterText = it },
+                        label = { Text("Cumulative Irrigation Water (Liters)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        yieldText, { yieldText = it },
+                        label = { Text("Actual Harvested Yield (kg, optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(hNotes, { hNotes = it }, label = { Text("Harvest Quality / Notes") })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Mark crop as Harvested", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = markHarvested, onCheckedChange = { markHarvested = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val water = (waterText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    val yieldKg = yieldText.toDoubleOrNull()?.takeIf { it > 0.0 }
+                    val newStage = if (markHarvested) "Harvested" else crop.growthStage
+                    val newStatus = if (markHarvested) "Harvested" else crop.status
+                    onUpdateCropHarvest(crop.id, newStage, newStatus, water, yieldKg, hNotes.trim())
+                    showHarvestDialog = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showHarvestDialog = false }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -786,6 +933,70 @@ private fun AddFinancialDialog(
                     }
                 }
             ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddLivestockDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int, String, String, String, Int?) -> Unit
+) {
+    var species by remember { mutableStateOf("Dairy Cattle") }
+    var herdName by remember { mutableStateOf("Main Herd") }
+    var countText by remember { mutableStateOf("4") }
+    var purpose by remember { mutableStateOf("Milk & Breeding") }
+    var housing by remember { mutableStateOf("Zero-Grazing") }
+    var vacNotes by remember { mutableStateOf("FMD & Deworming schedule") }
+    var vacDaysText by remember { mutableStateOf("14") }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Register Livestock Herd / Flock") },
+        text = {
+            LazyColumn(modifier = Modifier.height(380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Dairy Cattle", "Poultry (Layers)", "Poultry (Kienyeji)", "Goats", "Sheep", "Tilapia Pond", "Beekeeping").forEach { sp ->
+                            FilterChip(selected = species == sp, onClick = { species = sp }, label = { Text(sp) })
+                        }
+                    }
+                }
+                item { OutlinedTextField(herdName, { herdName = it }, label = { Text("Herd / Flock Name") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            countText, { countText = it }, label = { Text("Head Count") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f), singleLine = true
+                        )
+                        OutlinedTextField(
+                            vacDaysText, { vacDaysText = it }, label = { Text("Next Vaccine (days)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f), singleLine = true
+                        )
+                    }
+                }
+                item { OutlinedTextField(purpose, { purpose = it }, label = { Text("Purpose (Milk, Eggs, Meat)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(housing, { housing = it }, label = { Text("Housing System") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(vacNotes, { vacNotes = it }, label = { Text("Vaccination & Health Notes") }, modifier = Modifier.fillMaxWidth()) }
+                if (err != null) {
+                    item { Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val count = countText.toIntOrNull() ?: 0
+                if (count <= 0) {
+                    err = "Enter head count greater than 0."
+                } else {
+                    onSave(species, herdName.ifBlank { "Main Herd" }, count, purpose, housing, vacNotes, vacDaysText.toIntOrNull())
+                }
+            }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

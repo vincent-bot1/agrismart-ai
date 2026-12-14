@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrendingDown
@@ -28,10 +29,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -87,6 +90,9 @@ fun MarketInfoScreen(
     language: AppLanguage,
     currency: CurrencyOption,
     entries: List<MarketEntryEntity>,
+    isRefreshingMarkets: Boolean = false,
+    marketFeedStatus: String? = null,
+    onRefreshFeeds: () -> Unit = {},
     onCurrencyChange: (CurrencyOption) -> Unit,
     onSubmitEntry: (
         commodity: String,
@@ -105,15 +111,22 @@ fun MarketInfoScreen(
     var activeTab by remember { mutableStateOf("Prices") }
     var query by remember { mutableStateOf("") }
     var filterCat by remember { mutableStateOf("All") }
+    var verificationFilter by remember { mutableStateOf("All") }
     var showSubmitDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(entries, query, filterCat) {
+    val filtered = remember(entries, query, filterCat, verificationFilter) {
         entries.filter { e ->
             val catOk = filterCat == "All" || e.category == filterCat
+            val verOk = when (verificationFilter) {
+                "Verified Provider" -> e.verificationStatus == "verified_provider"
+                "Farmer Submitted" -> e.verificationStatus == "user_submitted" || e.sourceLabel == "Farmer Submitted"
+                "Sample Reference" -> e.verificationStatus == "sample_reference" || e.sourceLabel == "Sample Reference"
+                else -> true
+            }
             val qOk = query.isBlank() ||
                 e.commodity.contains(query, ignoreCase = true) ||
                 e.marketLocation.contains(query, ignoreCase = true)
-            catOk && qOk
+            catOk && verOk && qOk
         }
     }
 
@@ -198,16 +211,40 @@ fun MarketInfoScreen(
             if (activeTab == "Prices") {
                 item {
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CurrencyOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = currency == opt,
-                                onClick = { onCurrencyChange(opt) },
-                                label = { Text(opt.code) }
-                            )
+                        Row(
+                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CurrencyOption.entries.forEach { opt ->
+                                FilterChip(
+                                    selected = currency == opt,
+                                    onClick = { onCurrencyChange(opt) },
+                                    label = { Text(opt.code) }
+                                )
+                            }
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onRefreshFeeds,
+                            enabled = !isRefreshingMarkets,
+                            modifier = Modifier.testTag("refresh_market_feeds_button")
+                        ) {
+                            if (isRefreshingMarkets) {
+                                CircularProgressIndicator(modifier = Modifier.height(16.dp).width(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = "Refresh market feeds")
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Sync")
+                        }
+                    }
+                    if (!marketFeedStatus.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(marketFeedStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -229,6 +266,15 @@ fun MarketInfoScreen(
                     ) {
                         listOf("All", "Crop", "Livestock").forEach { cat ->
                             FilterChip(selected = filterCat == cat, onClick = { filterCat = cat }, label = { Text(cat) })
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("All", "Verified Provider", "Farmer Submitted", "Sample Reference").forEach { vf ->
+                            FilterChip(selected = verificationFilter == vf, onClick = { verificationFilter = vf }, label = { Text(vf) })
                         }
                     }
                 }
@@ -303,9 +349,16 @@ private fun MarketEntryCard(entry: MarketEntryEntity, currency: CurrencyOption) 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TagPill(text = entry.category)
                     TagPill(
-                        text = entry.sourceLabel,
-                        containerColor = if (entry.sourceLabel == "Farmer Submitted") MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
+                        text = when (entry.verificationStatus) {
+                            "verified_provider" -> "Verified Provider"
+                            "user_submitted" -> "Farmer Submitted"
+                            else -> entry.sourceLabel
+                        },
+                        containerColor = when (entry.verificationStatus) {
+                            "verified_provider" -> MaterialTheme.colorScheme.primaryContainer
+                            "user_submitted" -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        },
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -333,6 +386,11 @@ private fun MarketEntryCard(entry: MarketEntryEntity, currency: CurrencyOption) 
                 "${entry.marketLocation} • Unit: ${entry.unit}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Source: ${entry.dataProvider} • Collected: ${entry.collectionDate}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

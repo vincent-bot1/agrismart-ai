@@ -12,7 +12,9 @@ data class RetrievedKnowledgeChunk(
     val title: String,
     val sourceCitation: String,
     val summary: String,
-    val whyItMatters: String
+    val whyItMatters: String,
+    val countryRelevance: String = "Global",
+    val cropRelevance: String = "General"
 )
 
 object KnowledgeRetrievalEngine {
@@ -25,18 +27,23 @@ object KnowledgeRetrievalEngine {
     ): List<RetrievedKnowledgeChunk> {
         val qLower = query.lowercase()
         val tokens = qLower.split(Regex("\\W+")).filter { it.length >= 3 }.toSet()
-        val hits = mutableListOf<RetrievedKnowledgeChunk>()
+        val countryLower = profile.country.lowercase()
+        val scoredHits = mutableListOf<Pair<Int, RetrievedKnowledgeChunk>>()
 
         CropCatalog.allCrops.forEach { crop ->
-            val match = crop.name.lowercase() in qLower ||
+            val inQuery = crop.name.lowercase() in qLower ||
                 crop.swahiliName.lowercase() in qLower ||
                 tokens.any { it in crop.description.lowercase() || it in crop.commonPestsAndDiseases.joinToString(" ").lowercase() }
-            if (match) {
-                hits += RetrievedKnowledgeChunk(
+            val inProfile = profile.cropsCultivated.any { it.equals(crop.name, ignoreCase = true) }
+            if (inQuery || (inProfile && tokens.any { it in crop.waterManagement.lowercase() || it in crop.soilRequirements.lowercase() })) {
+                val boost = (if (inQuery) 6 else 0) + (if (inProfile) 2 else 0)
+                scoredHits += boost to RetrievedKnowledgeChunk(
                     title = "${crop.name} (${crop.swahiliName}) Production Guide",
-                    sourceCitation = "KALRO / Ministry of Agriculture Crop Extension Guide",
+                    sourceCitation = "KALRO / FAO Crop Extension Guide",
                     summary = "Land Prep: ${crop.landPreparation} Planting: ${crop.plantingGuide} Water: ${crop.waterManagement}",
-                    whyItMatters = "Climate fit (${crop.climateConditions}) and prevention (${crop.preventionAndManagement}) protect yield without unsafe input overuse."
+                    whyItMatters = "Climate fit (${crop.climateConditions}) and prevention (${crop.preventionAndManagement}) protect yield without unsafe input overuse.",
+                    countryRelevance = "Global / East Africa",
+                    cropRelevance = crop.name
                 )
             }
         }
@@ -48,29 +55,44 @@ object KnowledgeRetrievalEngine {
                 ("milk" in qLower && animal.id == "dairy_cattle") ||
                 ("poultry" in qLower && "chicken" in animal.id)
             if (match) {
-                hits += RetrievedKnowledgeChunk(
+                scoredHits += 5 to RetrievedKnowledgeChunk(
                     title = "${animal.name} (${animal.swahiliName}) Husbandry",
-                    sourceCitation = "FAO & Kenya Directorate of Veterinary Services",
+                    sourceCitation = "FAO & Veterinary Extension Services",
                     summary = "Housing: ${animal.housing} Feeding: ${animal.feedingAndNutrition}",
-                    whyItMatters = "Preventive hygiene, clean water, and vet-guided vaccination reduce costly mortality and raise milk/egg consistency."
+                    whyItMatters = "Preventive hygiene, clean water, and vet-guided vaccination reduce costly mortality and raise milk/egg consistency.",
+                    countryRelevance = "Global",
+                    cropRelevance = animal.name
                 )
             }
         }
 
         KnowledgeBaseCatalog.articles.forEach { article ->
-            if (tokens.any { it in article.title.lowercase() || it in article.category.lowercase() || it in article.description.lowercase() }) {
-                hits += RetrievedKnowledgeChunk(
+            val tokenHits = tokens.count {
+                it in article.title.lowercase() ||
+                    it in article.category.lowercase() ||
+                    it in article.description.lowercase() ||
+                    it in article.cropRelevance.lowercase()
+            }
+            val countryMatch = article.countryRelevance.equals("Global", ignoreCase = true) ||
+                countryLower in article.countryRelevance.lowercase()
+            val cropOverlap = consentedCrops.any { it.cropName.lowercase() in article.cropRelevance.lowercase() } ||
+                profile.cropsCultivated.any { it.lowercase() in article.cropRelevance.lowercase() }
+            if (tokenHits > 0 || (countryMatch && cropOverlap)) {
+                val score = tokenHits * 3 + (if (countryMatch) 2 else 0) + (if (cropOverlap) 2 else 0)
+                scoredHits += score to RetrievedKnowledgeChunk(
                     title = article.title,
                     sourceCitation = "${article.sourceOrganization} (${article.verificationStatus})",
                     summary = article.fullLesson,
-                    whyItMatters = article.description
+                    whyItMatters = article.description,
+                    countryRelevance = article.countryRelevance,
+                    cropRelevance = article.cropRelevance
                 )
             }
         }
 
         AcademyCatalog.allLessons.forEach { lesson ->
             if (tokens.any { it in lesson.title.lowercase() || it in lesson.trackName.lowercase() }) {
-                hits += RetrievedKnowledgeChunk(
+                scoredHits += 4 to RetrievedKnowledgeChunk(
                     title = "Academy Lesson: ${lesson.title}",
                     sourceCitation = lesson.sourceCitation,
                     summary = lesson.explanation,
@@ -79,15 +101,20 @@ object KnowledgeRetrievalEngine {
             }
         }
 
-        if (hits.isEmpty()) {
-            KnowledgeBaseCatalog.articles.take(2).forEach { article ->
-                hits += RetrievedKnowledgeChunk(
-                    title = article.title,
-                    sourceCitation = "${article.sourceOrganization} (${article.verificationStatus})",
-                    summary = article.fullLesson,
-                    whyItMatters = article.description
-                )
-            }
+        if (scoredHits.isEmpty()) {
+            KnowledgeBaseCatalog.articles
+                .sortedByDescending { countryLower in it.countryRelevance.lowercase() || it.countryRelevance == "Global" }
+                .take(2)
+                .forEach { article ->
+                    scoredHits += 1 to RetrievedKnowledgeChunk(
+                        title = article.title,
+                        sourceCitation = "${article.sourceOrganization} (${article.verificationStatus})",
+                        summary = article.fullLesson,
+                        whyItMatters = article.description,
+                        countryRelevance = article.countryRelevance,
+                        cropRelevance = article.cropRelevance
+                    )
+                }
         }
 
         val contextHit = if (profile.aiFarmContextConsent && consentedCrops.isNotEmpty()) {
@@ -97,11 +124,16 @@ object KnowledgeRetrievalEngine {
                 title = "Your Consented Farm Context (${profile.farmName})",
                 sourceCitation = "User-Consented Farm Planner Records",
                 summary = "Registered crops: $cropNames. Pending tasks: $taskCount.",
-                whyItMatters = "Recommendations adapt to ${profile.townLocation}, ${profile.region}, ${profile.country} (${profile.soilType}, ${profile.waterAvailability}, budget ~KES ${"%,.0f".format(profile.farmingBudgetKes)})."
+                whyItMatters = "Recommendations adapt to ${profile.townLocation}, ${profile.region}, ${profile.country} (${profile.soilType}, ${profile.waterAvailability}, ${profile.farmingSystem}, budget ~${"%,.0f".format(profile.farmingBudgetKes)} KES eqv).",
+                countryRelevance = profile.country,
+                cropRelevance = consentedCrops.joinToString(", ") { it.cropName }
             )
         } else null
 
-        val distinctHits = hits.distinctBy { it.title }
+        val distinctHits = scoredHits
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .distinctBy { it.title }
         return if (contextHit != null) {
             listOf(contextHit) + distinctHits.take(3)
         } else {

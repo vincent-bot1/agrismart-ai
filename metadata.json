@@ -1,6 +1,6 @@
 {
   "name": "AgriSmart AI",
-  "description": "Intelligent farming companion for crop & livestock guidance, AI disease detection, farm planning, weather, and market insights in English and Kiswahili.",
+  "description": "Global agricultural intelligence companion for crop & livestock guidance, AI disease inspection, planting calendars, 5-axis risk analysis, live weather, and market insights in 7 languages.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

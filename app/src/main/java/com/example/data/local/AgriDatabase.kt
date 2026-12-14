@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 @Database(
     entities = [
         FarmCropEntity::class,
+        FarmLocationEntity::class,
+        SavedPlantingPlanEntity::class,
         FarmActivityEntity::class,
         FarmFinancialEntity::class,
         LessonProgressEntity::class,
@@ -24,13 +26,18 @@ import kotlinx.coroutines.launch
         CommunityCommentEntity::class,
         MarketEntryEntity::class,
         CustomCourseEntity::class,
-        ExpertReferralEntity::class
+        ExpertReferralEntity::class,
+        FarmLivestockEntity::class,
+        AppNotificationEntity::class,
+        StoredFileEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class AgriDatabase : RoomDatabase() {
     abstract fun farmCropDao(): FarmCropDao
+    abstract fun farmLocationDao(): FarmLocationDao
+    abstract fun savedPlantingPlanDao(): SavedPlantingPlanDao
     abstract fun farmActivityDao(): FarmActivityDao
     abstract fun farmFinancialDao(): FarmFinancialDao
     abstract fun lessonProgressDao(): LessonProgressDao
@@ -43,6 +50,9 @@ abstract class AgriDatabase : RoomDatabase() {
     abstract fun marketEntryDao(): MarketEntryDao
     abstract fun customCourseDao(): CustomCourseDao
     abstract fun expertReferralDao(): ExpertReferralDao
+    abstract fun farmLivestockDao(): FarmLivestockDao
+    abstract fun appNotificationDao(): AppNotificationDao
+    abstract fun storedFileDao(): StoredFileDao
 
     companion object {
         @Volatile
@@ -69,9 +79,30 @@ abstract class AgriDatabase : RoomDatabase() {
             super.onCreate(db)
             CoroutineScope(Dispatchers.IO).launch {
                 val database = getInstance(appContext)
+                seedInitialFarmLocations(database.farmLocationDao())
                 seedInitialMarketPrices(database.marketEntryDao())
                 seedInitialCommunityPosts(database.communityDao())
             }
+        }
+
+        private suspend fun seedInitialFarmLocations(dao: FarmLocationDao) {
+            dao.insert(
+                FarmLocationEntity(
+                    farmName = "Green Valley Shamba",
+                    country = "Kenya",
+                    region = "Nakuru",
+                    county = "Nakuru",
+                    townLocation = "Njoro",
+                    latitude = -0.3031,
+                    longitude = 36.0800,
+                    elevationM = 1850.0,
+                    sizeAcres = 2.5,
+                    soilType = "Red Volcanic Loam",
+                    waterAvailability = "Seasonal Rain + Tank",
+                    farmingSystem = "Mixed Smallholder",
+                    isPrimary = true
+                )
+            )
         }
 
         private suspend fun seedInitialMarketPrices(dao: MarketEntryDao) {
@@ -80,109 +111,196 @@ abstract class AgriDatabase : RoomDatabase() {
                 MarketEntryEntity(
                     commodity = "Dry Maize (90 kg bag)",
                     category = "Crop",
-                    marketLocation = "Wakulima Market, Nairobi",
+                    marketLocation = "Wakulima Market, Nairobi (Kenya)",
                     wholesalePriceKes = 4200.0,
                     retailPriceKes = 4800.0,
                     unit = "90 kg bag",
                     trend = "UP",
                     buyerInfo = "Millers & Regional Grain Traders",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (East Africa Grain)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now
                 ),
                 MarketEntryEntity(
                     commodity = "Rosecoco Beans (90 kg bag)",
                     category = "Crop",
-                    marketLocation = "Eldoret Municipal Market",
+                    marketLocation = "Eldoret Municipal Market (Kenya)",
                     wholesalePriceKes = 8900.0,
                     retailPriceKes = 9800.0,
                     unit = "90 kg bag",
                     trend = "STABLE",
                     buyerInfo = "Schools, Supermarkets & Aggregators",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Regional Pulses)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 3600_000
+                ),
+                MarketEntryEntity(
+                    commodity = "Milling Wheat (kg)",
+                    category = "Crop",
+                    marketLocation = "Kansas / Nakuru Export Benchmark",
+                    wholesalePriceKes = 52.0,
+                    retailPriceKes = 68.0,
+                    unit = "per kg",
+                    trend = "STABLE",
+                    buyerInfo = "Flour Millers & Grain Silos",
+                    sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Global Cereals)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
+                    updatedAtMillis = now - 5400_000
+                ),
+                MarketEntryEntity(
+                    commodity = "Paddy / Long-Grain Rice (kg)",
+                    category = "Crop",
+                    marketLocation = "Mwea / Ludhiana Hub Benchmark",
+                    wholesalePriceKes = 128.0,
+                    retailPriceKes = 165.0,
+                    unit = "per kg",
+                    trend = "UP",
+                    buyerInfo = "Rice Cooperatives & Wholesale Distributors",
+                    sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Rice Trade)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
+                    updatedAtMillis = now - 6400_000
                 ),
                 MarketEntryEntity(
                     commodity = "Tomatoes (64 kg crate)",
                     category = "Crop",
-                    marketLocation = "Kongowea Market, Mombasa",
+                    marketLocation = "Kongowea Market, Mombasa (Kenya)",
                     wholesalePriceKes = 3800.0,
                     retailPriceKes = 4600.0,
                     unit = "64 kg crate",
                     trend = "UP",
-                    buyerInfo = "Hotels, Groceries & Mama Mboga",
+                    buyerInfo = "Hotels, Groceries & Fresh Produce",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Horticulture)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 7200_000
                 ),
                 MarketEntryEntity(
                     commodity = "Red Creole Onions (kg)",
                     category = "Crop",
-                    marketLocation = "Kibuye Market, Kisumu",
+                    marketLocation = "Kibuye Market, Kisumu (Kenya)",
                     wholesalePriceKes = 95.0,
                     retailPriceKes = 125.0,
                     unit = "per kg",
                     trend = "DOWN",
                     buyerInfo = "Wholesale Produce Brokers",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Horticulture)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 10800_000
                 ),
                 MarketEntryEntity(
                     commodity = "Irish Potatoes (50 kg bag)",
                     category = "Crop",
-                    marketLocation = "Nakuru Wakulima",
+                    marketLocation = "Nakuru Wakulima (Kenya)",
                     wholesalePriceKes = 2400.0,
                     retailPriceKes = 2950.0,
                     unit = "50 kg bag",
                     trend = "STABLE",
                     buyerInfo = "Chip Processors & Urban Markets",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Roots & Tubers)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 14400_000
+                ),
+                MarketEntryEntity(
+                    commodity = "Arabica Coffee Cherry / Parchment (kg)",
+                    category = "Crop",
+                    marketLocation = "Nyeri / Londrina Co-op Benchmark",
+                    wholesalePriceKes = 135.0,
+                    retailPriceKes = 185.0,
+                    unit = "per kg",
+                    trend = "UP",
+                    buyerInfo = "Coffee Cooperatives & Licensed Roasters",
+                    sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Specialty Beverage Crops)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
+                    updatedAtMillis = now - 16000_000
+                ),
+                MarketEntryEntity(
+                    commodity = "Green Tea Leaf (kg)",
+                    category = "Crop",
+                    marketLocation = "Kericho / Arusha Tea Factories",
+                    wholesalePriceKes = 58.0,
+                    retailPriceKes = 75.0,
+                    unit = "per kg",
+                    trend = "STABLE",
+                    buyerInfo = "Regional Tea Processing Factories",
+                    sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Highland Tea)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
+                    updatedAtMillis = now - 17000_000
                 ),
                 MarketEntryEntity(
                     commodity = "Hass Avocados (kg export grade)",
                     category = "Crop",
-                    marketLocation = "Murang'a Packhouse",
+                    marketLocation = "Murang'a Packhouse (Kenya)",
                     wholesalePriceKes = 75.0,
                     retailPriceKes = 110.0,
                     unit = "per kg",
                     trend = "UP",
                     buyerInfo = "Licensed Export Packhouses",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Export Horticulture)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 18000_000
                 ),
                 MarketEntryEntity(
                     commodity = "Raw Cow Milk (litre)",
                     category = "Livestock",
-                    marketLocation = "Nyeri Dairy Co-op",
+                    marketLocation = "Nyeri Dairy Co-op (Kenya)",
                     wholesalePriceKes = 52.0,
                     retailPriceKes = 65.0,
                     unit = "per litre",
                     trend = "STABLE",
                     buyerInfo = "Dairy Cooperatives & Processors",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Dairy)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 21600_000
                 ),
                 MarketEntryEntity(
                     commodity = "Improved Kienyeji Chicken",
                     category = "Livestock",
-                    marketLocation = "Machakos Town Market",
+                    marketLocation = "Machakos Town Market (Kenya)",
                     wholesalePriceKes = 750.0,
                     retailPriceKes = 950.0,
                     unit = "per mature bird",
                     trend = "UP",
                     buyerInfo = "Restaurants & Direct Household Buyers",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Poultry)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 25200_000
                 ),
                 MarketEntryEntity(
                     commodity = "Farmed Tilapia (kg)",
                     category = "Livestock",
-                    marketLocation = "Kisumu Jubilee Market",
+                    marketLocation = "Kisumu Jubilee Market (Kenya)",
                     wholesalePriceKes = 380.0,
                     retailPriceKes = 460.0,
                     unit = "per kg",
                     trend = "STABLE",
                     buyerInfo = "Fishmongers & Cold-Chain Buyers",
                     sourceLabel = "Sample Reference",
+                    dataProvider = "Sample Reference (Aquaculture)",
+                    collectionDate = "2026-01-15",
+                    verificationStatus = "sample_reference",
                     updatedAtMillis = now - 28800_000
                 )
             )

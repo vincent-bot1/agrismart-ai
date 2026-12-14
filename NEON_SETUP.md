@@ -1,57 +1,63 @@
-# AgriSmart AI — Neon Backend Setup
+# AgriSmart AI — Neon PostgreSQL, Drizzle, Auth, Storage & Vercel Setup
 
-This project uses **Neon** (`postgres`, `auth`, `ai-gateway`, `object-storage`, `functions`, `realtime`) as its cloud backend for **AgriSmart AI**, with full offline resilience in Android via Room & DataStore.
+This project uses **Neon PostgreSQL** (`@neondatabase/serverless` + **Drizzle ORM**), **Better Auth / Neon Auth**, **Google Gemini**, **S3-compatible Object Storage**, and **Vercel Cron Jobs** in `/neon-backend`, paired with offline-first Room & DataStore persistence in the Android app.
 
 - **Neon Organization ID:** `org-fragrant-fog-32445913`
 - **Neon Project ID:** `bold-night-95911139`
 - **Branch:** `production`
 
-## 1. Initialize & Deploy Neon Services (from `/neon-backend`)
-Run these commands on your workstation (with Node.js and browser access for `neon login`):
+## 1. Environment Variables (Server-Side Only — `/neon-backend` & Vercel)
+Configure these in Vercel (**Project Settings → Environment Variables**) for `Development`, `Preview`, and `Production` environments:
+
+- `DATABASE_URL` — Pooled Neon Postgres connection string (`-pooler`) used for serverless API queries.
+- `DATABASE_URL_UNPOOLED` — Direct Neon Postgres connection string used for Drizzle Kit & SQL schema migrations.
+- `GEMINI_API_KEY` — Google Gemini API key (or `NEON_AI_GATEWAY_TOKEN` + `NEON_AI_GATEWAY_BASE_URL`).
+- `BETTER_AUTH_SECRET` *(or `NEON_AUTH_COOKIE_SECRET`)* — Cryptographic session secret (32+ random characters).
+- `BETTER_AUTH_URL` *(or `NEON_AUTH_BASE_URL`)* — Neon Auth base URL (e.g. `https://<endpoint>.neonauth.<region>.aws.neon.tech/neondb/auth`).
+- `CRON_SECRET` — Bearer token used by Vercel Cron Jobs to invoke `/api/cron`.
+- `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` — S3-compatible object storage credentials.
+- `RESEND_API_KEY` *(optional)* — Email delivery for alerts and reminders when opted in by a user.
+
+> **Security rule:** Never place `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, `NEON_AUTH_COOKIE_SECRET`, `CRON_SECRET`, or `AWS_SECRET_ACCESS_KEY` into the Android APK or root `/.env.example`.
+
+## 2. Database Schema & Migrations
+Apply all three SQL migrations to `DATABASE_URL_UNPOOLED` (or push via Drizzle):
 
 ```bash
 cd neon-backend
 npm install
-npx neon@latest login
-npx neon@latest init -y \
-  --org-id org-fragrant-fog-32445913 \
-  --project-id bold-night-95911139 \
-  --branch production \
-  --services postgres,auth,ai-gateway,object-storage,functions,realtime
-npx neon@latest deploy
+psql "$DATABASE_URL_UNPOOLED" -f migrations/001_agrismart_neon.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/002_production_platform.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/003_global_intelligence.sql
+# Or inspect/push schema with Drizzle Kit:
+npm run db:push
 ```
 
-`neon deploy` provisions `neon.ts` and writes server secrets into `.env.local` (including `DATABASE_URL`, `NEON_AUTH_*`, `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN`, and S3 Object Storage `AWS_*` keys).
-
-Then apply `/neon-backend/migrations/001_agrismart_neon.sql` to `DATABASE_URL`:
-
-```bash
-psql "$DATABASE_URL" -f migrations/001_agrismart_neon.sql
-```
-
-## 2. Deploy the API Layer (Vercel or Neon Functions)
-Copy `/neon-backend/.env.example` to `.env.local` (merged with `neon deploy` output) and ensure these server-side environment variables are set in Vercel:
-- `DATABASE_URL`
-- `NEON_AUTH_BASE_URL` (e.g. `https://ep-xxx.neonauth.us-east-2.aws.neon.build/neondb/auth`)
-- `NEON_AUTH_COOKIE_SECRET` (at least 32 characters long)
-- `NEON_AI_GATEWAY_BASE_URL` & `NEON_AI_GATEWAY_TOKEN`
-- `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`
-
-Verify TypeScript compilation before deploying:
+Verify TypeScript compilation and deploy to Vercel:
 
 ```bash
 npm run build
+vercel --prod
 ```
 
-## 3. GitHub Actions PR Preview Branches
-A workflow is configured in `/.github/workflows/neon-preview-branches.yml` to create preview branches, run `/neon-backend/migrations/001_agrismart_neon.sql`, post schema diffs, and clean up on PR close. In your GitHub repo **Settings → Secrets and variables → Actions**, configure:
-- Variable: `NEON_PROJECT_ID` = `bold-night-95911139`
-- Secret: `NEON_API_KEY` = `<your Neon API key>`
+## 3. Backup, Recovery & Branching Strategy (Neon)
+- **Point-in-Time Recovery (PITR):** Neon continuously retains WAL history on the `production` branch. To inspect data before an accidental delete/update without touching production, create an instant copy-on-write recovery branch targeting a timestamp:
+  ```bash
+  npx neon@latest branches create --project-id bold-night-95911139 --parent production --name recovery/check-pitr
+  ```
+- **Preview Isolation:** Pull requests automatically spin up isolated Neon preview branches via `/.github/workflows/neon-preview-branches.yml`, keeping development and production databases strictly separated.
+- **Zero-Downtime Restores:** Validate schema changes on a preview branch before applying to `production`.
 
-## 4. Connect the Android App via AI Studio Secrets
-Never place `DATABASE_URL`, `NEON_AUTH_COOKIE_SECRET`, `NEON_API_KEY`, `AWS_SECRET_ACCESS_KEY`, or `NEON_AI_GATEWAY_TOKEN` inside the Android APK.
-Instead, open the **Secrets panel in AI Studio** and set:
-- `NEON_API_BASE_URL` = `https://<your-vercel-or-neon-api-domain>`
-- `NEON_AUTH_URL` = `https://ep-xxx.neonauth.us-east-2.aws.neon.build/neondb/auth` (optional direct Neon Auth URL)
+## 4. Autonomous Vercel Cron Jobs
+`vercel.json` schedules:
+- **Every 6 Hours (`0 */6 * * *`)**: `/api/cron?job=weather` — Syncs Open-Meteo forecasts for registered farm coordinates and detects drought, frost, flood, heat, and wind hazards.
+- **Daily (`0 5 * * *`)**: `/api/cron?job=daily` — Generates deduplicated task reminders, vaccination alerts, and multilingual daily agronomy tips.
+- **Weekly (`0 6 * * 1`)**: `/api/cron?job=weekly` — Sends weekly farm progress digests and flags stale knowledge articles (>180 days since review).
+- **Monthly (`0 7 1 * *`)**: `/api/cron?job=monthly` — Sends 30-day farm financial P&L summaries.
+
+## 5. Connect the Android App via AI Studio Secrets
+In the **Secrets panel in AI Studio**, set:
+- `NEON_API_BASE_URL` = `https://<your-vercel-domain>`
+- `NEON_AUTH_URL` = `https://<your-neon-auth-endpoint>`
 - `NEON_PROJECT_ID` = `bold-night-95911139`
 - `NEON_BRANCH` = `production`

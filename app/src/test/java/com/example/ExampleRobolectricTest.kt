@@ -10,7 +10,9 @@ import com.example.data.local.DiseaseReportEntity
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
 import com.example.data.local.FarmFinancialEntity
+import com.example.data.local.FarmLocationEntity
 import com.example.data.local.SavedLessonEntity
+import com.example.data.local.SavedPlantingPlanEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -67,6 +69,64 @@ class ExampleRobolectricTest {
 
         db.farmCropDao().updateStageAndStatus(cropId, "Flowering / Pollination", "Active")
         assertEquals("Flowering / Pollination", db.farmCropDao().getById(cropId)?.growthStage)
+
+        db.farmCropDao().updateStageAndHarvest(
+            id = cropId,
+            stage = "Harvested",
+            status = "Harvested",
+            waterLiters = 15000.0,
+            actualYieldKg = 3200.0,
+            harvestNotes = "Sorted Grade A crates"
+        )
+        val updatedCrop = db.farmCropDao().getById(cropId)
+        assertEquals(15000.0, updatedCrop?.waterUsageLiters ?: 0.0, 0.01)
+        assertEquals(3200.0, updatedCrop?.actualYieldKg ?: 0.0, 0.01)
+
+        val farm1Id = db.farmLocationDao().insert(
+            FarmLocationEntity(
+                farmName = "Nakuru North",
+                country = "Kenya",
+                region = "Nakuru",
+                county = "Nakuru",
+                latitude = -0.3031,
+                longitude = 36.0800,
+                isPrimary = true
+            )
+        )
+        val farm2Id = db.farmLocationDao().insert(
+            FarmLocationEntity(
+                farmName = "Pune Plot",
+                country = "India",
+                region = "Maharashtra",
+                county = "Pune",
+                latitude = 18.5204,
+                longitude = 73.8567,
+                isPrimary = false
+            )
+        )
+        db.farmLocationDao().setPrimary(farm2Id)
+        assertTrue(db.farmLocationDao().getById(farm2Id)?.isPrimary == true)
+        assertFalse(db.farmLocationDao().getById(farm1Id)?.isPrimary == true)
+
+        val planId = db.savedPlantingPlanDao().insert(
+            SavedPlantingPlanEntity(
+                country = "India",
+                region = "Pune",
+                cropName = "Onions",
+                variety = "Red Creole",
+                primaryWindow = "Kharif",
+                alternativeWindow = "Rabi",
+                landPrepGuidance = "Raised beds",
+                seedPrepGuidance = "Nursery 6 weeks",
+                waterManagementGuidance = "Drip schedule",
+                seasonalNotes = "Deccan season",
+                risksAndUncertainties = "Forecast uncertainty",
+                explanation = "Seasonal climatology"
+            )
+        )
+        assertEquals(1, db.savedPlantingPlanDao().observeAll().first().size)
+        db.savedPlantingPlanDao().deleteById(planId)
+        assertEquals(0, db.savedPlantingPlanDao().observeAll().first().size)
 
         val actId = db.farmActivityDao().insert(
             FarmActivityEntity(

@@ -1,14 +1,30 @@
 package com.example.data.ai
 
-import com.example.data.neon.NeonClientService
-import com.example.data.neon.NeonConfig
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
+import com.example.data.local.FarmLivestockEntity
 import com.example.data.local.FarmerProfile
+import com.example.data.neon.NeonClientService
+import com.example.data.neon.NeonConfig
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+
+enum class AiAdvisorSpecialty(
+    val apiKey: String,
+    val labelEn: String,
+    val labelSw: String
+) {
+    LEARNING_TUTOR("LEARNING_TUTOR", "Agri Tutor", "Mwalimu"),
+    CROP_FARMING("CROP_FARMING", "Crop Advisor", "Mazao"),
+    LIVESTOCK_FARMING("LIVESTOCK_FARMING", "Livestock", "Mifugo"),
+    SOIL_MANAGEMENT("SOIL_MANAGEMENT", "Soil Health", "Udongo"),
+    IRRIGATION("IRRIGATION", "Irrigation", "Umwagiliaji"),
+    AGRIBUSINESS("AGRIBUSINESS", "Agribusiness", "Biashara"),
+    FARM_PLANNING("FARM_PLANNING", "Farm Planning", "Mipango"),
+    CROP_PROBLEM("CROP_PROBLEM", "Pest & Disease", "Wadudu")
+}
 
 data class AiAssistantResponse(
     val answer: String,
@@ -35,7 +51,9 @@ interface AiRepository {
         question: String,
         profile: FarmerProfile,
         consentedCrops: List<FarmCropEntity> = emptyList(),
-        consentedActivities: List<FarmActivityEntity> = emptyList()
+        consentedActivities: List<FarmActivityEntity> = emptyList(),
+        specialty: AiAdvisorSpecialty = AiAdvisorSpecialty.LEARNING_TUTOR,
+        consentedLivestock: List<FarmLivestockEntity> = emptyList()
     ): AiAssistantResponse
 
     suspend fun analyzeCropPhoto(
@@ -57,10 +75,12 @@ class HybridNeonAiRepository(
         question: String,
         profile: FarmerProfile,
         consentedCrops: List<FarmCropEntity>,
-        consentedActivities: List<FarmActivityEntity>
+        consentedActivities: List<FarmActivityEntity>,
+        specialty: AiAdvisorSpecialty,
+        consentedLivestock: List<FarmLivestockEntity>
     ): AiAssistantResponse {
         val retrieved = KnowledgeRetrievalEngine.retrieveRelevantKnowledge(
-            query = question,
+            query = "${specialty.labelEn} $question",
             profile = profile,
             consentedCrops = consentedCrops,
             consentedActivities = consentedActivities
@@ -71,10 +91,13 @@ class HybridNeonAiRepository(
             val body = JSONObject().apply {
                 put("question", question)
                 put("language", profile.language.code)
+                put("specialty", specialty.apiKey)
                 put("profileContext", JSONObject().apply {
                     put("country", profile.country)
                     put("county", profile.region)
                     put("townLocation", profile.townLocation)
+                    put("elevationM", profile.elevationM)
+                    put("farmingSystem", profile.farmingSystem)
                     put("soilType", profile.soilType)
                     put("waterAvailability", profile.waterAvailability)
                     put("experience", profile.experienceLevel)
@@ -87,7 +110,10 @@ class HybridNeonAiRepository(
                 })
                 if (profile.aiFarmContextConsent) {
                     put("farmContext", JSONObject().apply {
-                        put("crops", JSONArray(consentedCrops.map { "${it.cropName} (${it.variety}, ${it.growthStage})" }))
+                        put("crops", JSONArray(consentedCrops.map {
+                            "${it.cropName} (${it.variety}, ${it.growthStage}, water=${it.waterUsageLiters}L, yield=${it.actualYieldKg ?: "unrecorded"}kg)"
+                        }))
+                        put("livestock", JSONArray(consentedLivestock.map { "${it.species} (${it.herdName}, ${it.headCount})" }))
                         put("pendingTasks", consentedActivities.count { !it.isCompleted })
                     })
                 }
@@ -113,29 +139,43 @@ class HybridNeonAiRepository(
             }
         }
 
-        delay(300)
-        val isSw = profile.language == AppLanguage.SWAHILI
+        delay(250)
+        val lang = profile.language
+        val isSw = lang == AppLanguage.SWAHILI
         val q = question.lowercase()
         val hasSoilInfo = profile.soilType != "Unknown"
 
         val groundedDetails = retrieved.joinToString("\n\n") { chunk ->
-            if (isSw) {
-                "• ${chunk.title} [${chunk.sourceCitation}]:\n  Hatua/Maelezo: ${chunk.summary}\n  Kwa Nini Ni Muhimu: ${chunk.whyItMatters}"
-            } else {
-                "• ${chunk.title} [${chunk.sourceCitation}]:\n  Guidance: ${chunk.summary}\n  Why It Works: ${chunk.whyItMatters}"
+            when (lang) {
+                AppLanguage.SWAHILI -> "• ${chunk.title} [${chunk.sourceCitation}]:\n  Hatua/Maelezo: ${chunk.summary}\n  Kwa Nini Ni Muhimu: ${chunk.whyItMatters}"
+                AppLanguage.FRENCH -> "• ${chunk.title} [${chunk.sourceCitation}]:\n  Guide : ${chunk.summary}\n  Importance : ${chunk.whyItMatters}"
+                AppLanguage.SPANISH -> "• ${chunk.title} [${chunk.sourceCitation}]:\n  Guía: ${chunk.summary}\n  Importancia: ${chunk.whyItMatters}"
+                AppLanguage.PORTUGUESE -> "• ${chunk.title} [${chunk.sourceCitation}]:\n  Orientação: ${chunk.summary}\n  Importância: ${chunk.whyItMatters}"
+                else -> "• ${chunk.title} [${chunk.sourceCitation}]:\n  Guidance: ${chunk.summary}\n  Why It Works: ${chunk.whyItMatters}"
             }
         }
 
-        val practicalExample = if (isSw) {
-            "\n\nMfano Halisi (${profile.townLocation}, ${profile.region}):\nKwenye shamba la ekari ${profile.farmSizeAcres} lenye bajeti ya KES ${"%,.0f".format(profile.farmingBudgetKes)}, anza kwa kitalu kidogo au robo ekari, rekodi gharama zote, na tumia matandazo kuhifadhi unyevu wa udongo (${profile.soilType})."
-        } else {
-            "\n\nPractical Example (${profile.townLocation}, ${profile.region}):\nOn a ${profile.farmSizeAcres}-acre farm with a KES ${"%,.0f".format(profile.farmingBudgetKes)} budget, test practices on a 0.25-acre block first, mulch rows to protect ${profile.soilType} moisture, and log every input receipt."
+        val livestockSummary = if (profile.aiFarmContextConsent && consentedLivestock.isNotEmpty()) {
+            val herds = consentedLivestock.joinToString(", ") { "${it.species}: ${it.headCount}" }
+            if (isSw) "\nMifugo iliyosajiliwa: $herds." else "\nRegistered livestock context: $herds."
+        } else ""
+
+        val practicalExample = when (lang) {
+            AppLanguage.SWAHILI -> "\n\nMfano Halisi (${profile.townLocation}, ${profile.region}, ${profile.country}):\nKwenye shamba la ${profile.farmSizeAcres} acres (${profile.farmingSystem}), anza kwa robo ekari, rekodi matumizi ya maji (L) na mavuno (kg), na tumia matandazo kuhifadhi unyevu wa ${profile.soilType}.$livestockSummary"
+            AppLanguage.FRENCH -> "\n\nExemple Pratique (${profile.townLocation}, ${profile.region}, ${profile.country}) :\nSur ${profile.farmSizeAcres} acres (${profile.farmingSystem}), testez sur 0.25 acre, mesurez l'eau (L) et le rendement (kg), et paillez pour protéger le sol (${profile.soilType}).$livestockSummary"
+            AppLanguage.SPANISH -> "\n\nEjemplo Práctico (${profile.townLocation}, ${profile.region}, ${profile.country}):\nEn ${profile.farmSizeAcres} acres (${profile.farmingSystem}), pruebe en 0.25 acres, registre litros de agua (L) y kg cosechados, y use acolchado para proteger el suelo (${profile.soilType}).$livestockSummary"
+            AppLanguage.PORTUGUESE -> "\n\nExemplo Prático (${profile.townLocation}, ${profile.region}, ${profile.country}):\nEm ${profile.farmSizeAcres} acres (${profile.farmingSystem}), teste em 0.25 acre, registe água (L) e colheita (kg), e aplique cobertura morta no solo (${profile.soilType}).$livestockSummary"
+            AppLanguage.ARABIC -> "\n\nمثال عملي (${profile.townLocation}, ${profile.region}, ${profile.country}):\nفي مزرعة مساحتها ${profile.farmSizeAcres} acres (${profile.farmingSystem})، جرّب على 0.25 acre، وسجّل استهلاك المياه (L) والإنتاج (kg) مع التغطية لحماية رطوبة التربة (${profile.soilType}).$livestockSummary"
+            AppLanguage.HINDI -> "\n\nव्यावहारिक उदाहरण (${profile.townLocation}, ${profile.region}, ${profile.country}):\n${profile.farmSizeAcres} acres (${profile.farmingSystem}) पर पहले 0.25 acre में परीक्षण करें, पानी (L) और उपज (kg) दर्ज करें, और मल्चिंग से मिट्टी (${profile.soilType}) की नमी बचाएं।$livestockSummary"
+            AppLanguage.ENGLISH -> "\n\nPractical Example (${profile.townLocation}, ${profile.region}, ${profile.country}):\nOn a ${profile.farmSizeAcres}-acre (${profile.farmingSystem}) farm, test practices on a 0.25-acre block first, mulch rows to protect ${profile.soilType} moisture, and log irrigation (L) and harvest (kg).$livestockSummary"
         }
 
-        val precautionsAndMistakes = if (isSw) {
-            "\n\nMakosa ya Kuepuka & Tahadhari:\n• Usipande bila kupima udongo au kuthibitisha msimu wa mvua.\n• Usichanganye dawa za kemikali bila ushauri wa afisa ugani au kusoma lebo rasmi."
-        } else {
-            "\n\nPrecautions & Common Mistakes:\n• Avoid planting without verifying drainage, spacing, and rainfall onset.\n• Never guess chemical/veterinary dosages; follow approved labels and consult an extension officer."
+        val precautionsAndMistakes = when (lang) {
+            AppLanguage.SWAHILI -> "\n\nMakosa ya Kuepuka & Tahadhari:\n• Usipande bila kupima udongo au kuthibitisha msimu wa mvua.\n• Usichanganye dawa za kemikali bila ushauri wa afisa ugani au kusoma lebo rasmi."
+            AppLanguage.FRENCH -> "\n\nPrécautions & Limites :\n• Vérifiez l'humidité du sol à 10 cm et le pH avant d'investir.\n• Respectez les doses homologuées et consultez un agronome local en cas de doute."
+            AppLanguage.SPANISH -> "\n\nPrecauciones y Límites:\n• Verifique la humedad del suelo a 10 cm y el pH antes de invertir.\n• Siga las etiquetas oficiales y consulte a un extensionista local."
+            AppLanguage.PORTUGUESE -> "\n\nPrecauções e Limites:\n• Verifique a humidade do solo a 10 cm e o pH antes de plantar.\n• Siga rótulos aprovados e consulte um técnico agrícola local."
+            else -> "\n\nPrecautions & Decision-Support Limitations:\n• Offline fallback mode cannot access live Gemini synthesis; verify soil pH, drainage, and rainfall onset locally.\n• Never guess chemical/veterinary dosages; follow approved labels and consult an extension officer."
         }
 
         val nextLessonsAndFollowUp = if (!hasSoilInfo || "which crop" in q || "grow" in q || "pendekeza" in q || "maize" in q || "tomato" in q) {
@@ -146,10 +186,15 @@ class HybridNeonAiRepository(
             }
         } else ""
 
-        val header = if (isSw) {
-            "[Mwalimu wa Kilimo — Hali ya Mfano Iliyothibitishwa na Vyanzo | ${profile.region}, ${profile.country}]"
-        } else {
-            "[Interactive Farming Teacher — Source-Grounded Preview | ${profile.region}, ${profile.country}]"
+        val advisorLabel = if (isSw) specialty.labelSw else specialty.labelEn
+        val header = when (lang) {
+            AppLanguage.SWAHILI -> "[$advisorLabel — Hali ya Mfano Iliyothibitishwa na Vyanzo | ${profile.region}, ${profile.country}]"
+            AppLanguage.FRENCH -> "[$advisorLabel (${specialty.labelEn}) — Aperçu Hors-Ligne Fondé sur Sources | ${profile.region}, ${profile.country}]"
+            AppLanguage.SPANISH -> "[$advisorLabel (${specialty.labelEn}) — Vista Previa Basada en Fuentes | ${profile.region}, ${profile.country}]"
+            AppLanguage.PORTUGUESE -> "[$advisorLabel (${specialty.labelEn}) — Prévia Baseada em Fontes | ${profile.region}, ${profile.country}]"
+            AppLanguage.ARABIC -> "[$advisorLabel (${specialty.labelEn}) — معاينة موثقة محلياً | ${profile.region}, ${profile.country}]"
+            AppLanguage.HINDI -> "[$advisorLabel (${specialty.labelEn}) — स्रोत-आधारित ऑफ़लाइन पूर्वावलोकन | ${profile.region}, ${profile.country}]"
+            AppLanguage.ENGLISH -> "[$advisorLabel — Source-Grounded Preview | ${profile.region}, ${profile.country}]"
         }
 
         return AiAssistantResponse(
@@ -192,7 +237,7 @@ class HybridNeonAiRepository(
                 return DiseaseAnalysisResult(
                     cropIdentification = json.optString("cropIdentification", cropName.ifBlank { "Crop sample" }),
                     possibleIssue = json.optString("possibleIssue", "Visual Plant Inspection"),
-                    confidenceLabel = json.optString("confidenceLabel", "Gemini via Neon AI Gateway (Not a Lab Diagnosis)"),
+                    confidenceLabel = json.optString("confidenceLabel", "Gemini AI Assessment (Not a Lab Diagnosis)"),
                     uncertaintyLevel = json.optString("uncertaintyLevel", "Moderate Uncertainty — Confirm Locally"),
                     visibleSymptoms = json.optString("visibleSymptoms", symptomNotes),
                     alternativeExplanations = json.optJSONArray("alternativeExplanations")?.toStringList().orEmpty(),
@@ -204,7 +249,7 @@ class HybridNeonAiRepository(
             }
         }
 
-        delay(350)
+        delay(300)
         val notes = symptomNotes.lowercase()
         val isSw = profile.language == AppLanguage.SWAHILI
         val cropLabel = cropName.ifBlank { if (isSw) "Mmea wako" else "Unspecified Crop" }
@@ -270,7 +315,7 @@ class HybridNeonAiRepository(
             else -> DiseaseAnalysisResult(
                 cropIdentification = cropLabel,
                 possibleIssue = if (isSw) "Ukaguzi wa Awali wa Picha — $cropLabel" else "Preliminary Visual Assessment — $cropLabel",
-                confidenceLabel = if (isSw) "Hali ya Mfano (Si Uthibitisho wa Maabara)" else "Sample Preview (Configure Neon AI Gateway for Live Vision)",
+                confidenceLabel = if (isSw) "Hali ya Mfano (Si Uthibitisho wa Maabara)" else "Sample Preview (Configure Neon Backend for Live Vision)",
                 uncertaintyLevel = "High Uncertainty — Photo requires field context",
                 visibleSymptoms = (symptomNotes.ifBlank { "Photo attached without detailed symptom notes." }) +
                     if (contextSummary.isNotBlank()) " | $contextSummary" else "",

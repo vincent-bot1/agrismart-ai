@@ -250,4 +250,39 @@ class AgriCatalogAndAiTest {
         assertTrue(en.navRecommender != sw.navRecommender)
         assertTrue(en.analyzePhoto != sw.analyzePhoto)
     }
+
+    @Test
+    fun all8SpecializedAdvisorsAndProductionEntitiesWork() = runTest {
+        assertEquals(8, com.example.data.ai.AiAdvisorSpecialty.entries.size)
+        val repo = HybridNeonAiRepository()
+        val herd = com.example.data.local.FarmLivestockEntity(
+            species = "Dairy Cattle",
+            herdName = "Friesian Shed A",
+            headCount = 6
+        )
+        com.example.data.ai.AiAdvisorSpecialty.entries.forEach { specialty ->
+            assertTrue(specialty.labelEn.isNotBlank() && specialty.labelSw.isNotBlank())
+            val res = repo.askFarmingAssistant(
+                question = "How should I manage my farm?",
+                profile = FarmerProfile(region = "Nakuru", aiFarmContextConsent = true),
+                consentedLivestock = listOf(herd),
+                specialty = specialty
+            )
+            assertTrue(res.answer.contains(specialty.labelEn))
+            assertTrue(res.answer.contains("Dairy Cattle"))
+        }
+
+        val profile = FarmerProfile()
+        assertEquals("farmer", profile.userRole)
+        assertFalse(profile.expertVerified)
+        assertTrue(profile.notifInApp)
+
+        val notif = com.example.data.local.AppNotificationEntity(
+            category = "daily_tip",
+            title = "Tip",
+            message = "Check soil moisture",
+            dedupeKey = "daily:tip:2026-12-13"
+        )
+        assertFalse(notif.isRead)
+    }
 }

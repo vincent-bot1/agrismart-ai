@@ -1,13 +1,27 @@
-import { neon } from '@neondatabase/serverless';
 import { S3Client } from '@aws-sdk/client-s3';
 import crypto from 'node:crypto';
+import { getSql, getUnpooledSql, getDb } from './db.js';
 
-export function getSql() {
-  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-  if (!url) {
-    throw new Error('DATABASE_URL or POSTGRES_URL is not configured. Run `neon deploy` or connect Vercel Neon.');
-  }
-  return neon(url);
+export { getSql, getUnpooledSql, getDb };
+
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getAuthSecret(): string {
+  return (
+    process.env.BETTER_AUTH_SECRET ||
+    process.env.NEON_AUTH_COOKIE_SECRET ||
+    process.env.NEON_AUTH_SECRET ||
+    EPHEMERAL_FALLBACK_SECRET
+  );
+}
+
+export function getAuthBaseUrl(): string {
+  return (
+    process.env.BETTER_AUTH_URL ||
+    process.env.NEON_AUTH_BASE_URL ||
+    process.env.NEON_AUTH_URL ||
+    ''
+  ).replace(/\/$/, '');
 }
 
 export function getS3Client(): S3Client {
@@ -22,20 +36,19 @@ export function getS3Client(): S3Client {
   });
 }
 
-export function getAiGatewayConfig() {
+export function getAiProviderConfig() {
   return {
-    baseUrl: (process.env.NEON_AI_GATEWAY_BASE_URL || 'https://ai-gateway.neon.tech/v1').replace(/\/$/, ''),
-    token: process.env.NEON_AI_GATEWAY_TOKEN || '',
+    geminiApiKey: process.env.GEMINI_API_KEY || '',
+    gatewayBaseUrl: (process.env.NEON_AI_GATEWAY_BASE_URL || 'https://ai-gateway.neon.tech/v1').replace(/\/$/, ''),
+    gatewayToken: process.env.NEON_AI_GATEWAY_TOKEN || '',
   };
 }
 
-export function getAuthBaseUrl(): string {
-  return (process.env.NEON_AUTH_BASE_URL || process.env.NEON_AUTH_URL || '').replace(/\/$/, '');
-}
-
 export function signFallbackSession(userId: string, email: string): string {
-  const secret = process.env.NEON_AUTH_COOKIE_SECRET || process.env.NEON_AUTH_SECRET || process.env.DATABASE_URL || process.env.POSTGRES_URL || 'agrismart-dev-secret';
-  const payload = Buffer.from(JSON.stringify({ userId, email, iat: Date.now() })).toString('base64url');
+  const secret = getAuthSecret();
+  const payload = Buffer.from(
+    JSON.stringify({ userId, email, iat: Date.now(), exp: Date.now() + 7 * 86_400_000 })
+  ).toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -48,11 +61,14 @@ export function verifySessionToken(authHeader?: string): { userId: string; email
   const parts = token.split('.');
   if (parts.length === 2) {
     const [payload, sig] = parts;
-    const secret = process.env.NEON_AUTH_COOKIE_SECRET || process.env.NEON_AUTH_SECRET || process.env.DATABASE_URL || process.env.POSTGRES_URL || 'agrismart-dev-secret';
+    const secret = getAuthSecret();
     const expected = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-    if (sig === expected) {
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
       try {
         const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+        if (parsed.exp && Number(parsed.exp) < Date.now()) return null;
         if (parsed.userId) return { userId: String(parsed.userId), email: parsed.email };
       } catch {
         return null;

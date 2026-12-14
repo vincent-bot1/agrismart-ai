@@ -28,22 +28,31 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Landscape
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,10 +74,12 @@ import com.example.data.catalog.CropRecommenderEngine
 import com.example.data.catalog.RecommendationInput
 import com.example.data.local.AiMessageEntity
 import com.example.data.local.AppLanguage
+import com.example.data.local.AppNotificationEntity
 import com.example.data.local.CropRecommendationRecordEntity
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
 import com.example.data.local.FarmFinancialEntity
+import com.example.data.local.FarmLivestockEntity
 import com.example.data.local.FarmerProfile
 import com.example.data.local.LessonProgressEntity
 import com.example.data.weather.WeatherUiState
@@ -90,17 +101,24 @@ fun HomeScreen(
     profile: FarmerProfile,
     weatherState: WeatherUiState,
     activeCrops: List<FarmCropEntity>,
+    livestock: List<FarmLivestockEntity> = emptyList(),
     activities: List<FarmActivityEntity>,
     lessonProgress: Map<String, LessonProgressEntity>,
     financials: List<FarmFinancialEntity> = emptyList(),
     aiMessages: List<AiMessageEntity> = emptyList(),
     savedRecommendations: List<CropRecommendationRecordEntity> = emptyList(),
+    notifications: List<AppNotificationEntity> = emptyList(),
+    unreadNotificationCount: Int = 0,
     customCoursesCount: Int = 0,
     onNavigate: (String) -> Unit,
-    onLanguageChange: (AppLanguage) -> Unit
+    onLanguageChange: (AppLanguage) -> Unit,
+    onMarkNotificationRead: (AppNotificationEntity, Boolean) -> Unit = { _, _ -> },
+    onMarkAllNotificationsRead: () -> Unit = {},
+    onUpdateNotificationPrefs: (Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> }
 ) {
     val s = AppStrings.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
+    var showNotificationsDialog by remember { mutableStateOf(false) }
     val completedLessons = lessonProgress.values.count { it.completed }
     val totalLessons = AcademyCatalog.allLessons.size + customCoursesCount
     val pendingTasks = activities.filter { !it.isCompleted }.take(3)
@@ -133,7 +151,9 @@ fun HomeScreen(
         is WeatherUiState.Verified -> {
             val r = weatherState.report
             val rainProb = r.weeklyForecast.firstOrNull()?.rainProbabilityPct ?: 0
+            val firstHazard = r.hazardIndicators.firstOrNull()
             when {
+                firstHazard != null -> "${firstHazard.title}: ${firstHazard.guidance}"
                 r.humidityPct >= 78 || rainProb >= 65 -> if (isSw) {
                     "Tahadhari ya Hali ya Hewa (${profile.region}): Unyevu mwingi (${r.humidityPct}%) na uwezekano wa mvua (${rainProb}%). Kagua ukungu wa mapema kwenye nyanya na viazi."
                 } else {
@@ -213,7 +233,20 @@ fun HomeScreen(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                FilterChip(
+                                    selected = unreadNotificationCount > 0,
+                                    onClick = { showNotificationsDialog = true },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Notifications,
+                                            contentDescription = "Notifications",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = { Text(if (unreadNotificationCount > 0) "$unreadNotificationCount" else "Alerts") },
+                                    modifier = Modifier.testTag("home_notifications_button")
+                                )
                                 FilterChip(
                                     selected = profile.language == AppLanguage.ENGLISH,
                                     onClick = { onLanguageChange(AppLanguage.ENGLISH) },
@@ -225,6 +258,18 @@ fun HomeScreen(
                                     onClick = { onLanguageChange(AppLanguage.SWAHILI) },
                                     label = { Text("SW") },
                                     modifier = Modifier.testTag("lang_sw_chip")
+                                )
+                                FilterChip(
+                                    selected = profile.language !in setOf(AppLanguage.ENGLISH, AppLanguage.SWAHILI),
+                                    onClick = { onNavigate(Routes.SETTINGS) },
+                                    label = {
+                                        Text(
+                                            if (profile.language !in setOf(AppLanguage.ENGLISH, AppLanguage.SWAHILI))
+                                                profile.language.code.uppercase()
+                                            else "7+"
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("lang_more_chip")
                                 )
                             }
                         }
@@ -428,8 +473,9 @@ fun HomeScreen(
                         TagPill(text = "Net: KES $fmtNet")
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Active Crops: ${activeCrops.count { it.status == "Active" }}", style = MaterialTheme.typography.bodySmall)
-                        Text("Open Tasks: ${activities.count { !it.isCompleted }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Crops: ${activeCrops.count { it.status == "Active" }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Stock: ${livestock.sumOf { it.headCount }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Tasks: ${activities.count { !it.isCompleted }}", style = MaterialTheme.typography.bodySmall)
                         Text("Lessons: $completedLessons/$totalLessons", style = MaterialTheme.typography.bodySmall)
                     }
                     val maxVal = maxOf(totalIncomeKes, totalExpenseKes, 1.0).toFloat()
@@ -644,5 +690,102 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showNotificationsDialog) {
+        NotificationsDialog(
+            profile = profile,
+            notifications = notifications,
+            onDismiss = { showNotificationsDialog = false },
+            onMarkRead = onMarkNotificationRead,
+            onMarkAllRead = onMarkAllNotificationsRead,
+            onSavePrefs = onUpdateNotificationPrefs
+        )
+    }
+}
+
+@Composable
+private fun NotificationsDialog(
+    profile: FarmerProfile,
+    notifications: List<AppNotificationEntity>,
+    onDismiss: () -> Unit,
+    onMarkRead: (AppNotificationEntity, Boolean) -> Unit,
+    onMarkAllRead: () -> Unit,
+    onSavePrefs: (Boolean, Boolean, Boolean, Boolean) -> Unit
+) {
+    var inApp by remember(profile) { mutableStateOf(profile.notifInApp) }
+    var email by remember(profile) { mutableStateOf(profile.notifEmail) }
+    var push by remember(profile) { mutableStateOf(profile.notifPush) }
+    var weather by remember(profile) { mutableStateOf(profile.notifWeather) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Farm Alerts & Inbox", style = MaterialTheme.typography.titleLarge)
+                if (notifications.any { !it.isRead }) {
+                    TextButton(onClick = onMarkAllRead) { Text("Mark All Read") }
+                }
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier.height(380.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (notifications.isEmpty()) {
+                    item {
+                        Text("No notifications yet. Daily agronomy tips and scheduled crop/vaccine reminders appear here.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                items(notifications.size) { idx ->
+                    val item = notifications[idx]
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (item.isRead) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                TagPill(text = item.category)
+                            }
+                            Text(item.message, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { onMarkRead(item, !item.isRead) }) {
+                                Text(if (item.isRead) "Mark Unread" else "Mark Read")
+                            }
+                        }
+                    }
+                }
+                item {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Notification Channels", style = MaterialTheme.typography.titleSmall)
+                    PrefToggleRow("In-App Agronomy Tips", inApp) { inApp = it }
+                    PrefToggleRow("Weather Alerts", weather) { weather = it }
+                    PrefToggleRow("Device Task Push Alerts", push) { push = it }
+                    PrefToggleRow("Email Digests (Opt-in)", email) { email = it }
+                    OutlinedButton(
+                        onClick = { onSavePrefs(inApp, email, push, weather) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save Alert Preferences") }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+private fun PrefToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

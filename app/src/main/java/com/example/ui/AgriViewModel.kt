@@ -4,17 +4,21 @@ import android.app.Application
 import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.AiAdvisorSpecialty
 import com.example.data.ai.AiRepository
 import com.example.data.ai.DiseaseAnalysisResult
 import com.example.data.ai.HybridNeonAiRepository
+import com.example.data.neon.AdminDashboardSnapshot
 import com.example.data.neon.NeonAuthResult
 import com.example.data.neon.NeonClientService
 import com.example.data.neon.NeonConfig
 import com.example.data.catalog.CropRecommendation
+import com.example.data.catalog.PlantingCalendarPlan
 import com.example.data.catalog.RecommendationInput
 import com.example.data.local.AgriDatabase
 import com.example.data.local.AiMessageEntity
 import com.example.data.local.AppLanguage
+import com.example.data.local.AppNotificationEntity
 import com.example.data.local.CommunityCommentEntity
 import com.example.data.local.CommunityPostEntity
 import com.example.data.local.CropRecommendationRecordEntity
@@ -25,13 +29,19 @@ import com.example.data.local.ExpertReferralEntity
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
 import com.example.data.local.FarmFinancialEntity
+import com.example.data.local.FarmLivestockEntity
+import com.example.data.local.FarmLocationEntity
 import com.example.data.local.FarmerProfile
 import com.example.data.local.KnowledgeArticleEntity
 import com.example.data.local.LessonProgressEntity
 import com.example.data.local.MarketEntryEntity
 import com.example.data.local.SavedLessonEntity
+import com.example.data.local.SavedPlantingPlanEntity
+import com.example.data.local.StoredFileEntity
 import com.example.data.local.ThemeMode
 import com.example.data.local.UserPreferencesRepository
+import com.example.data.weather.AgriRegionCoord
+import com.example.data.weather.GeoSearchResult
 import com.example.data.weather.WeatherRepository
 import com.example.data.weather.WeatherUiState
 import com.example.notifications.FarmReminderNotifier
@@ -131,8 +141,49 @@ class AgriViewModel @JvmOverloads constructor(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
+    val farmLivestock: StateFlow<List<FarmLivestockEntity>> = db.farmLivestockDao().observeAll().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val appNotifications: StateFlow<List<AppNotificationEntity>> = db.appNotificationDao().observeAll().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val unreadNotificationCount: StateFlow<Int> = db.appNotificationDao().observeUnreadCount().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), 0
+    )
+
+    val storedFiles: StateFlow<List<StoredFileEntity>> = db.storedFileDao().observeAll().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val farmLocations: StateFlow<List<FarmLocationEntity>> = db.farmLocationDao().observeAll().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val savedPlantingPlans: StateFlow<List<SavedPlantingPlanEntity>> = db.savedPlantingPlanDao().observeAll().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    private val _selectedAdvisor = MutableStateFlow(AiAdvisorSpecialty.LEARNING_TUTOR)
+    val selectedAdvisor: StateFlow<AiAdvisorSpecialty> = _selectedAdvisor.asStateFlow()
+
+    private val _adminDashboardStats = MutableStateFlow<AdminDashboardSnapshot?>(null)
+    val adminDashboardStats: StateFlow<AdminDashboardSnapshot?> = _adminDashboardStats.asStateFlow()
+
+    private val _isAdminLoading = MutableStateFlow(false)
+    val isAdminLoading: StateFlow<Boolean> = _isAdminLoading.asStateFlow()
+
+    private val _customWeatherCoord = MutableStateFlow<AgriRegionCoord?>(null)
+
     private val _weatherState = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
     val weatherState: StateFlow<WeatherUiState> = _weatherState.asStateFlow()
+
+    private val _isRefreshingMarkets = MutableStateFlow(false)
+    val isRefreshingMarkets: StateFlow<Boolean> = _isRefreshingMarkets.asStateFlow()
+
+    private val _marketFeedStatus = MutableStateFlow<String?>(null)
+    val marketFeedStatus: StateFlow<String?> = _marketFeedStatus.asStateFlow()
 
     private val _isAiThinking = MutableStateFlow(false)
     val isAiThinking: StateFlow<Boolean> = _isAiThinking.asStateFlow()
@@ -161,6 +212,9 @@ class AgriViewModel @JvmOverloads constructor(
                     refreshWeather(region, lang == AppLanguage.SWAHILI)
                 }
         }
+        viewModelScope.launch {
+            refreshLocalNotifications()
+        }
     }
 
     fun clearSnackbar() {
@@ -168,14 +222,23 @@ class AgriViewModel @JvmOverloads constructor(
     }
 
     fun refreshWeather(
-        region: String = profile.value.region,
+        region: String = _customWeatherCoord.value?.name ?: profile.value.region,
         isSwahili: Boolean = profile.value.language == AppLanguage.SWAHILI
     ) {
         viewModelScope.launch {
             _weatherState.value = WeatherUiState.Loading
-            _weatherState.value = weatherRepository.fetchVerifiedWeather(region, isSwahili)
+            val custom = _customWeatherCoord.value?.takeIf { it.name.equals(region, ignoreCase = true) }
+            _weatherState.value = weatherRepository.fetchVerifiedWeather(region, isSwahili, custom)
         }
     }
+
+    fun selectGlobalWeatherCoord(coord: AgriRegionCoord) {
+        _customWeatherCoord.value = coord
+        refreshWeather(coord.name, profile.value.language == AppLanguage.SWAHILI)
+    }
+
+    suspend fun lookupTownCoordinates(query: String): List<GeoSearchResult> =
+        weatherRepository.searchGlobalLocations(query)
 
     // Profile & Preferences
     fun setLanguage(language: AppLanguage) {
@@ -191,6 +254,7 @@ class AgriViewModel @JvmOverloads constructor(
     }
 
     fun setRegion(region: String) {
+        _customWeatherCoord.value = null
         viewModelScope.launch { prefsRepo.setRegion(region) }
     }
 
@@ -231,6 +295,78 @@ class AgriViewModel @JvmOverloads constructor(
         }
     }
 
+    fun addFarmLocation(farm: FarmLocationEntity) {
+        viewModelScope.launch {
+            val id = db.farmLocationDao().insert(farm)
+            if (farm.isPrimary) {
+                db.farmLocationDao().setPrimary(id)
+            }
+            syncRowIfAuthenticated("farms") {
+                put("farm_name", farm.farmName)
+                put("country", farm.country)
+                put("region", farm.region)
+                put("county", farm.county)
+                put("town_location", farm.townLocation)
+                if (farm.latitude != null) put("latitude", farm.latitude)
+                if (farm.longitude != null) put("longitude", farm.longitude)
+                if (farm.elevationM != null) put("elevation_m", farm.elevationM)
+                put("size_acres", farm.sizeAcres)
+                put("soil_type", farm.soilType)
+                put("water_availability", farm.waterAvailability)
+                put("farming_system", farm.farmingSystem)
+            }
+            _snackbarMessage.value = "Registered ${farm.farmName} (${farm.country})"
+        }
+    }
+
+    fun selectPrimaryFarmLocation(farm: FarmLocationEntity) {
+        viewModelScope.launch {
+            db.farmLocationDao().setPrimary(farm.id)
+            val updated = profile.value.copy(
+                farmName = farm.farmName,
+                country = farm.country,
+                region = farm.region,
+                townLocation = farm.townLocation,
+                latitude = farm.latitude,
+                longitude = farm.longitude,
+                elevationM = farm.elevationM,
+                farmSizeAcres = farm.sizeAcres,
+                soilType = farm.soilType,
+                waterAvailability = farm.waterAvailability,
+                farmingSystem = farm.farmingSystem
+            )
+            prefsRepo.updateProfile(updated)
+            val lat = farm.latitude
+            val lon = farm.longitude
+            if (lat != null && lon != null) {
+                val coord = AgriRegionCoord(
+                    name = farm.townLocation.ifBlank { farm.region },
+                    country = farm.country,
+                    latitude = lat,
+                    longitude = lon,
+                    typicalElevationM = farm.elevationM ?: 0.0
+                )
+                _customWeatherCoord.value = coord
+                refreshWeather(coord.name, updated.language == AppLanguage.SWAHILI)
+            } else {
+                _customWeatherCoord.value = null
+                refreshWeather(farm.region, updated.language == AppLanguage.SWAHILI)
+            }
+            _snackbarMessage.value = "Active farm switched to ${farm.farmName}"
+        }
+    }
+
+    fun deleteFarmLocation(id: Long) {
+        viewModelScope.launch {
+            val existing = db.farmLocationDao().getById(id)
+            db.farmLocationDao().deleteById(id)
+            if (existing != null) {
+                deleteRowIfAuthenticated("farms", key = existing.farmName)
+            }
+            _snackbarMessage.value = "Farm location removed"
+        }
+    }
+
     // Neon Auth & Postgres Sync
     fun signUpNeon(email: String, password: String, fullName: String) {
         if (_isAuthBusy.value) return
@@ -238,8 +374,8 @@ class AgriViewModel @JvmOverloads constructor(
             _isAuthBusy.value = true
             when (val res = neonClient.signUp(email.trim(), password, fullName.trim())) {
                 is NeonAuthResult.Success -> {
-                    prefsRepo.setNeonSession(res.userId, res.email, res.sessionToken)
-                    _authStatusMessage.value = "Signed in as ${res.email}"
+                    prefsRepo.setNeonSession(res.userId, res.email, res.sessionToken, res.role, res.expertVerified)
+                    _authStatusMessage.value = "Signed in as ${res.email} (${res.role})"
                     _snackbarMessage.value = "Neon account created & connected"
                     syncProfileInternal(res.userId, res.sessionToken, res.email)
                 }
@@ -256,8 +392,8 @@ class AgriViewModel @JvmOverloads constructor(
             _isAuthBusy.value = true
             when (val res = neonClient.signIn(email.trim(), password)) {
                 is NeonAuthResult.Success -> {
-                    prefsRepo.setNeonSession(res.userId, res.email, res.sessionToken)
-                    _authStatusMessage.value = "Authenticated with Neon as ${res.email}"
+                    prefsRepo.setNeonSession(res.userId, res.email, res.sessionToken, res.role, res.expertVerified)
+                    _authStatusMessage.value = "Authenticated with Neon as ${res.email} (${res.role})"
                     _snackbarMessage.value = "Signed in to Neon"
                     pullCloudDataInternal(res.userId, res.sessionToken)
                 }
@@ -374,7 +510,7 @@ class AgriViewModel @JvmOverloads constructor(
                         farmingObjectives = jsonArrayToSet(row.optJSONArray("farming_objectives"), current.farmingObjectives),
                         interests = jsonArrayToSet(row.optJSONArray("farming_interests"), current.interests),
                         experienceLevel = row.optString("experience_level").ifBlank { current.experienceLevel },
-                        language = if (row.optString("preferred_language") == "sw") AppLanguage.SWAHILI else AppLanguage.ENGLISH,
+                        language = AppLanguage.fromCode(row.optString("preferred_language").ifBlank { current.language.code }),
                         aiFarmContextConsent = row.optBoolean("ai_farm_context_consent", current.aiFarmContextConsent)
                     )
                     prefsRepo.updateProfile(updated)
@@ -632,17 +768,83 @@ class AgriViewModel @JvmOverloads constructor(
                 }
             }
 
+        neonClient.listDocuments("farm_livestock", sessionToken)
+            .getOrNull()?.let { arr ->
+                val existingKeys = farmLivestock.value.map { "${it.species}|${it.herdName}" }.toSet()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val species = obj.optString("species")
+                    val herd = obj.optString("herd_name", "Main Herd")
+                    if (species.isNotBlank() && "$species|$herd" !in existingKeys) {
+                        val vacIso = obj.optString("next_vaccination_at", "")
+                        db.farmLivestockDao().insert(
+                            FarmLivestockEntity(
+                                species = species,
+                                herdName = herd,
+                                headCount = obj.optInt("head_count", 1),
+                                purpose = obj.optString("purpose", "Mixed"),
+                                housingType = obj.optString("housing_type", "Semi-Intensive"),
+                                vaccinationNotes = obj.optString("vaccination_notes", ""),
+                                nextVaccinationAtMillis = if (vacIso.isNotBlank()) parseIsoUtc(vacIso) else null,
+                                healthStatus = obj.optString("health_status", "Healthy"),
+                                photoObjectKey = obj.optString("photo_object_key", "")
+                            )
+                        )
+                        syncedItems++
+                    }
+                }
+            }
+
+        neonClient.fetchNotifications(sessionToken).getOrNull()?.forEach { n ->
+            if (db.appNotificationDao().getByDedupeKey(n.dedupeKey) == null) {
+                db.appNotificationDao().insert(
+                    AppNotificationEntity(
+                        remoteId = n.remoteId,
+                        category = n.category,
+                        title = n.title,
+                        message = n.message,
+                        isRead = n.isRead,
+                        dedupeKey = n.dedupeKey,
+                        channel = n.channel,
+                        createdAtMillis = parseIsoUtc(n.createdAtIso)
+                    )
+                )
+                syncedItems++
+            }
+        }
+
+        neonClient.fetchStoredFiles(sessionToken).getOrNull()?.let { remoteFiles ->
+            val existingKeys = storedFiles.value.map { it.objectKey }.toSet()
+            remoteFiles.filter { it.objectKey !in existingKeys }.forEach { rf ->
+                db.storedFileDao().insert(
+                    StoredFileEntity(
+                        bucket = rf.bucket,
+                        objectKey = rf.objectKey,
+                        fileCategory = rf.fileCategory,
+                        mimeType = rf.mimeType,
+                        sizeBytes = rf.sizeBytes
+                    )
+                )
+                syncedItems++
+            }
+        }
+
         val realtimeCount = neonClient.fetchRealtimeEvents(0L, sessionToken).getOrNull()?.length() ?: 0
         return "Retrieved and merged $syncedItems cloud record(s) from Neon ($realtimeCount realtime event(s))."
     }
 
     // AI Assistant & Saved Learning Library
-    fun sendAiQuestion(question: String) {
+    fun selectAdvisorSpecialty(specialty: AiAdvisorSpecialty) {
+        _selectedAdvisor.value = specialty
+    }
+
+    fun sendAiQuestion(question: String, specialty: AiAdvisorSpecialty = _selectedAdvisor.value) {
         val trimmed = question.trim()
         if (trimmed.isEmpty() || _isAiThinking.value) return
         val currentProfile = profile.value
         val consentedCrops = if (currentProfile.aiFarmContextConsent) farmCrops.value else emptyList()
         val consentedTasks = if (currentProfile.aiFarmContextConsent) farmActivities.value else emptyList()
+        val consentedLivestock = if (currentProfile.aiFarmContextConsent) farmLivestock.value else emptyList()
 
         viewModelScope.launch {
             _isAiThinking.value = true
@@ -658,7 +860,9 @@ class AgriViewModel @JvmOverloads constructor(
                     question = trimmed,
                     profile = currentProfile,
                     consentedCrops = consentedCrops,
-                    consentedActivities = consentedTasks
+                    consentedActivities = consentedTasks,
+                    specialty = specialty,
+                    consentedLivestock = consentedLivestock
                 )
                 db.aiMessageDao().insert(
                     AiMessageEntity(
@@ -772,6 +976,49 @@ class AgriViewModel @JvmOverloads constructor(
                 }
             }
             _snackbarMessage.value = "Top ${recs.size} crop recommendations saved"
+        }
+    }
+
+    fun savePlantingPlan(plan: PlantingCalendarPlan) {
+        viewModelScope.launch {
+            db.savedPlantingPlanDao().insert(
+                SavedPlantingPlanEntity(
+                    country = plan.country,
+                    region = plan.region,
+                    cropName = plan.cropName,
+                    variety = plan.variety,
+                    primaryWindow = plan.primaryWindow,
+                    alternativeWindow = plan.alternativeWindow,
+                    landPrepGuidance = plan.landPrepGuidance,
+                    seedPrepGuidance = plan.seedPrepGuidance,
+                    waterManagementGuidance = plan.waterManagementGuidance,
+                    seasonalNotes = plan.seasonalNotes,
+                    risksAndUncertainties = plan.risksAndUncertainties,
+                    explanation = plan.explanation
+                )
+            )
+            syncRowIfAuthenticated("planting_calendars") {
+                put("country", plan.country)
+                put("region", plan.region)
+                put("crop_name", plan.cropName)
+                put("variety", plan.variety)
+                put("primary_window", plan.primaryWindow)
+                put("alternative_window", plan.alternativeWindow)
+                put("land_prep_guidance", plan.landPrepGuidance)
+                put("seed_prep_guidance", plan.seedPrepGuidance)
+                put("water_management_guidance", plan.waterManagementGuidance)
+                put("seasonal_notes", plan.seasonalNotes)
+                put("risks_and_uncertainties", plan.risksAndUncertainties)
+                put("explanation", plan.explanation)
+            }
+            _snackbarMessage.value = "Saved planting calendar for ${plan.cropName}"
+        }
+    }
+
+    fun deletePlantingPlan(id: Long) {
+        viewModelScope.launch {
+            db.savedPlantingPlanDao().deleteById(id)
+            _snackbarMessage.value = "Planting plan deleted"
         }
     }
 
@@ -1100,6 +1347,40 @@ class AgriViewModel @JvmOverloads constructor(
         }
     }
 
+    fun updateCropHarvest(
+        id: Long,
+        stage: String,
+        status: String,
+        waterUsageLiters: Double,
+        actualYieldKg: Double?,
+        harvestNotes: String
+    ) {
+        viewModelScope.launch {
+            val existing = db.farmCropDao().getById(id)
+            db.farmCropDao().updateStageAndHarvest(
+                id = id,
+                stage = stage,
+                status = status,
+                waterLiters = waterUsageLiters,
+                actualYieldKg = actualYieldKg,
+                harvestNotes = harvestNotes
+            )
+            if (existing != null) {
+                patchRowIfAuthenticated("farm_crops") {
+                    put("crop_name", existing.cropName)
+                    put("variety", existing.variety)
+                    put("farm_location", existing.plotName)
+                    put("growth_stage", stage)
+                    put("status", status)
+                    put("water_usage_liters", waterUsageLiters)
+                    if (actualYieldKg != null) put("actual_yield_kg", actualYieldKg)
+                    put("harvest_notes", harvestNotes)
+                }
+            }
+            _snackbarMessage.value = "Water & harvest yield metrics saved"
+        }
+    }
+
     fun deleteFarmCrop(id: Long) {
         viewModelScope.launch {
             val existing = db.farmCropDao().getById(id)
@@ -1254,6 +1535,7 @@ class AgriViewModel @JvmOverloads constructor(
         trend: String,
         buyerInfo: String
     ) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         viewModelScope.launch {
             db.marketEntryDao().insert(
                 MarketEntryEntity(
@@ -1265,7 +1547,10 @@ class AgriViewModel @JvmOverloads constructor(
                     unit = unit,
                     trend = trend,
                     buyerInfo = buyerInfo,
-                    sourceLabel = "Farmer Submitted"
+                    sourceLabel = "Farmer Submitted",
+                    dataProvider = "Farmer Submitted",
+                    collectionDate = today,
+                    verificationStatus = "user_submitted"
                 )
             )
             syncRowIfAuthenticated("market_prices") { uid ->
@@ -1281,8 +1566,61 @@ class AgriViewModel @JvmOverloads constructor(
                 put("buyer_info", buyerInfo)
                 put("source_name", "Farmer Submitted")
                 put("verification_status", "user_submitted")
+                put("data_provider", "Farmer Submitted")
+                put("collection_date", today)
             }
             _snackbarMessage.value = "Market price submitted"
+        }
+    }
+
+    fun refreshMarketFeeds() {
+        if (_isRefreshingMarkets.value) return
+        val p = profile.value
+        viewModelScope.launch {
+            _isRefreshingMarkets.value = true
+            if (!NeonConfig.isConfigured()) {
+                _marketFeedStatus.value = "Offline mode: showing Sample Reference & Farmer Submitted prices. Deploy /neon-backend for live feed checks."
+                _isRefreshingMarkets.value = false
+                return@launch
+            }
+            neonClient.fetchLiveMarketFeed(
+                country = p.country,
+                refresh = true,
+                sessionToken = p.neonSessionToken.takeIf { it.isNotBlank() }
+            ).onSuccess { result ->
+                val existingKeys = marketEntries.value.map { "${it.commodity}|${it.marketLocation}|${it.verificationStatus}" }.toSet()
+                var inserted = 0
+                for (i in 0 until result.rows.length()) {
+                    val o = result.rows.optJSONObject(i) ?: continue
+                    val commodity = o.optString("commodity")
+                    val marketLoc = o.optString("market_location")
+                    val verStatus = o.optString("verification_status", "user_submitted")
+                    if (commodity.isNotBlank() && "$commodity|$marketLoc|$verStatus" !in existingKeys) {
+                        db.marketEntryDao().insert(
+                            MarketEntryEntity(
+                                commodity = commodity,
+                                category = o.optString("category", "Crop"),
+                                marketLocation = marketLoc,
+                                wholesalePriceKes = o.optDouble("wholesale_price", 0.0),
+                                retailPriceKes = o.optDouble("retail_price", 0.0),
+                                unit = o.optString("unit", "per kg"),
+                                trend = o.optString("trend", "STABLE").uppercase(),
+                                buyerInfo = o.optString("buyer_info", "Local Wholesalers"),
+                                sourceLabel = o.optString("source_name", "Synced Record"),
+                                dataProvider = o.optString("data_provider", "Neon Market Feed"),
+                                collectionDate = o.optString("collection_date", "2026-01-15"),
+                                verificationStatus = verStatus
+                            )
+                        )
+                        inserted++
+                    }
+                }
+                _marketFeedStatus.value = "${result.liveFeedNote} ($inserted new row(s) merged)"
+                _snackbarMessage.value = "Market feeds synced ($inserted new)"
+            }.onFailure { err ->
+                _marketFeedStatus.value = "Market sync unavailable (${err.localizedMessage ?: "offline"}); no prices were fabricated."
+            }
+            _isRefreshingMarkets.value = false
         }
     }
 
@@ -1338,7 +1676,300 @@ class AgriViewModel @JvmOverloads constructor(
         }
     }
 
-    // Admin Moderation
+    // Livestock Farm Records & Vaccination Reminders
+    fun addFarmLivestock(
+        species: String,
+        herdName: String,
+        headCount: Int,
+        purpose: String,
+        housingType: String,
+        vaccinationNotes: String,
+        vaccineDaysAhead: Int? = null
+    ) {
+        val nextVacMillis = vaccineDaysAhead?.takeIf { it >= 0 }?.let {
+            System.currentTimeMillis() + it * 86_400_000L
+        }
+        viewModelScope.launch {
+            val id = db.farmLivestockDao().insert(
+                FarmLivestockEntity(
+                    species = species.trim(),
+                    herdName = herdName.trim().ifBlank { "Main Herd" },
+                    headCount = headCount.coerceAtLeast(1),
+                    purpose = purpose.trim().ifBlank { "Mixed" },
+                    housingType = housingType.trim().ifBlank { "Semi-Intensive" },
+                    vaccinationNotes = vaccinationNotes.trim(),
+                    nextVaccinationAtMillis = nextVacMillis
+                )
+            )
+            if (nextVacMillis != null) {
+                FarmReminderNotifier.scheduleReminder(
+                    context = getApplication(),
+                    activityId = 90_000L + id,
+                    title = "Vaccination check for $herdName ($species)",
+                    cropName = species,
+                    category = "Livestock Vaccine",
+                    scheduledMillis = nextVacMillis
+                )
+            }
+            syncRowIfAuthenticated("farm_livestock") { uid ->
+                put("user_id", uid)
+                put("species", species.trim())
+                put("herd_name", herdName.trim().ifBlank { "Main Herd" })
+                put("head_count", headCount.coerceAtLeast(1))
+                put("purpose", purpose)
+                put("housing_type", housingType)
+                put("vaccination_notes", vaccinationNotes.trim())
+                if (nextVacMillis != null) put("next_vaccination_at", toIsoUtc(nextVacMillis))
+                put("health_status", "Healthy")
+            }
+            _snackbarMessage.value = "$species ($headCount) registered in Farm Planner"
+        }
+    }
+
+    fun updateLivestockHealth(id: Long, healthStatus: String, headCount: Int) {
+        viewModelScope.launch {
+            val existing = db.farmLivestockDao().getById(id) ?: return@launch
+            db.farmLivestockDao().update(existing.copy(healthStatus = healthStatus, headCount = headCount.coerceAtLeast(0)))
+            patchRowIfAuthenticated("farm_livestock") {
+                put("species", existing.species)
+                put("herd_name", existing.herdName)
+                put("head_count", headCount.coerceAtLeast(0))
+                put("health_status", healthStatus)
+                put("vaccination_notes", existing.vaccinationNotes)
+            }
+        }
+    }
+
+    fun deleteFarmLivestock(id: Long) {
+        viewModelScope.launch {
+            val existing = db.farmLivestockDao().getById(id)
+            db.farmLivestockDao().deleteById(id)
+            if (existing != null) {
+                deleteRowIfAuthenticated("farm_livestock", key = existing.species, secondary = existing.herdName)
+            }
+        }
+    }
+
+    // In-App Notifications & Preferences
+    fun refreshLocalNotifications() {
+        viewModelScope.launch {
+            val p = profile.value
+            if (!p.notifInApp) return@launch
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val dailyKey = "daily:tip:$todayKey"
+            if (db.appNotificationDao().getByDedupeKey(dailyKey) == null) {
+                val isSw = p.language == AppLanguage.SWAHILI
+                db.appNotificationDao().insert(
+                    AppNotificationEntity(
+                        category = "daily_tip",
+                        title = if (isSw) "Dokezo la Kilimo Leo (${p.region})" else "Daily Agronomy Tip (${p.region})",
+                        message = if (isSw) {
+                            "Kagua unyevu wa udongo (${p.soilType}) asubuhi na uangalie chini ya majani kuwahi wadudu."
+                        } else {
+                            "Inspect ${p.soilType} moisture 10 cm deep this morning and scout leaf undersides before midday heat."
+                        },
+                        dedupeKey = dailyKey
+                    )
+                )
+            }
+            if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
+                neonClient.fetchNotifications(p.neonSessionToken).getOrNull()?.forEach { n ->
+                    if (db.appNotificationDao().getByDedupeKey(n.dedupeKey) == null) {
+                        db.appNotificationDao().insert(
+                            AppNotificationEntity(
+                                remoteId = n.remoteId,
+                                category = n.category,
+                                title = n.title,
+                                message = n.message,
+                                isRead = n.isRead,
+                                dedupeKey = n.dedupeKey,
+                                channel = n.channel,
+                                createdAtMillis = parseIsoUtc(n.createdAtIso)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun markNotificationRead(notification: AppNotificationEntity, isRead: Boolean) {
+        viewModelScope.launch {
+            db.appNotificationDao().setRead(notification.id, isRead)
+            val p = profile.value
+            if (notification.remoteId.isNotBlank() && NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
+                neonClient.patchNotificationAction(
+                    p.neonSessionToken,
+                    JSONObject().put("action", "mark_read").put("id", notification.remoteId).put("isRead", isRead)
+                )
+            }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            db.appNotificationDao().markAllRead()
+            val p = profile.value
+            if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
+                neonClient.patchNotificationAction(
+                    p.neonSessionToken,
+                    JSONObject().put("action", "mark_all_read")
+                )
+            }
+        }
+    }
+
+    fun updateNotificationPrefs(inApp: Boolean, email: Boolean, push: Boolean, weather: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setNotificationPrefs(inApp, email, push, weather)
+            val p = profile.value
+            if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
+                neonClient.patchNotificationAction(
+                    p.neonSessionToken,
+                    JSONObject().apply {
+                        put("action", "update_preferences")
+                        put("inAppEnabled", inApp)
+                        put("emailEnabled", email)
+                        put("pushEnabled", push)
+                        put("weatherAlertsEnabled", weather)
+                    }
+                )
+            }
+            _snackbarMessage.value = "Notification preferences updated"
+        }
+    }
+
+    // Object Storage Document / Photo Vault
+    fun uploadVaultDocument(
+        fileName: String,
+        contentType: String,
+        fileCategory: String,
+        bytes: ByteArray,
+        localUriString: String = ""
+    ) {
+        val allowed = setOf("image/jpeg", "image/png", "image/webp", "application/pdf")
+        if (contentType !in allowed) {
+            _snackbarMessage.value = "Unsupported file type. Use JPEG, PNG, WebP, or PDF."
+            return
+        }
+        if (bytes.size > 8 * 1024 * 1024) {
+            _snackbarMessage.value = "File exceeds maximum 8 MB upload limit."
+            return
+        }
+        val p = profile.value
+        viewModelScope.launch {
+            val remoteKey = if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
+                neonClient.presignAndUploadFile(
+                    bucket = "crop-photos",
+                    fileName = fileName,
+                    contentType = contentType,
+                    fileCategory = fileCategory,
+                    bytes = bytes,
+                    sessionToken = p.neonSessionToken
+                ).getOrNull()
+            } else null
+
+            val storedKey = remoteKey ?: "local/${fileCategory}/${System.currentTimeMillis()}-$fileName"
+            db.storedFileDao().insert(
+                StoredFileEntity(
+                    bucket = "crop-photos",
+                    objectKey = storedKey,
+                    fileCategory = fileCategory,
+                    mimeType = contentType,
+                    sizeBytes = bytes.size.toLong(),
+                    localUriString = localUriString
+                )
+            )
+            _snackbarMessage.value = if (remoteKey != null) {
+                "Uploaded to Neon S3 Object Storage"
+            } else {
+                "Saved locally (connect Neon to sync S3 object)"
+            }
+        }
+    }
+
+    fun deleteVaultFile(bucket: String, objectKey: String) {
+        val p = profile.value
+        viewModelScope.launch {
+            db.storedFileDao().deleteByObjectKey(objectKey)
+            if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank() && !objectKey.startsWith("local/")) {
+                neonClient.deleteStoredFile(bucket, objectKey, p.neonSessionToken)
+            }
+            _snackbarMessage.value = "File removed from vault"
+        }
+    }
+
+    // Admin Moderation & System Monitoring
+    fun refreshAdminDashboard() {
+        val p = profile.value
+        if (!NeonConfig.isConfigured() || p.neonSessionToken.isBlank()) return
+        viewModelScope.launch {
+            _isAdminLoading.value = true
+            neonClient.fetchAdminDashboard(p.neonSessionToken)
+                .onSuccess { _adminDashboardStats.value = it }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Admin stats unavailable" }
+            _isAdminLoading.value = false
+        }
+    }
+
+    fun updateAdminUserRole(targetUserId: String, role: String, expertVerified: Boolean, accountStatus: String) {
+        val p = profile.value
+        if (!NeonConfig.isConfigured() || p.neonSessionToken.isBlank()) return
+        viewModelScope.launch {
+            neonClient.postAdminAction(
+                p.neonSessionToken,
+                JSONObject().apply {
+                    put("action", "update_user_role")
+                    put("userId", targetUserId)
+                    put("role", role)
+                    put("expertVerified", expertVerified)
+                    put("accountStatus", accountStatus)
+                }
+            ).onSuccess {
+                _snackbarMessage.value = "Updated user role to $role"
+                refreshAdminDashboard()
+            }.onFailure {
+                _snackbarMessage.value = it.localizedMessage ?: "Role update rejected"
+            }
+        }
+    }
+
+    fun toggleAdminProvider(providerKey: String, enabled: Boolean) {
+        val p = profile.value
+        if (!NeonConfig.isConfigured() || p.neonSessionToken.isBlank()) return
+        viewModelScope.launch {
+            neonClient.postAdminAction(
+                p.neonSessionToken,
+                JSONObject()
+                    .put("action", "toggle_provider")
+                    .put("providerKey", providerKey)
+                    .put("enabled", enabled)
+            ).onSuccess {
+                _snackbarMessage.value = "Provider '$providerKey' ${if (enabled) "enabled" else "paused"}"
+                refreshAdminDashboard()
+            }.onFailure {
+                _snackbarMessage.value = it.localizedMessage ?: "Provider toggle failed"
+            }
+        }
+    }
+
+    fun triggerAdminCronJob(job: String) {
+        val p = profile.value
+        if (!NeonConfig.isConfigured() || p.neonSessionToken.isBlank()) return
+        viewModelScope.launch {
+            neonClient.postAdminAction(
+                p.neonSessionToken,
+                JSONObject().put("action", "trigger_cron").put("job", job)
+            ).onSuccess {
+                _snackbarMessage.value = "Cron job '$job' executed"
+                refreshAdminDashboard()
+                refreshLocalNotifications()
+            }.onFailure {
+                _snackbarMessage.value = it.localizedMessage ?: "Cron trigger failed"
+            }
+        }
+    }
+
     fun setPostHidden(postId: Long, hidden: Boolean) {
         viewModelScope.launch { db.communityDao().setPostHidden(postId, hidden) }
     }

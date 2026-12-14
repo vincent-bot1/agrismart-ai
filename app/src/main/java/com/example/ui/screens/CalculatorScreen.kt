@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,11 +34,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.catalog.YieldComparisonEngine
+import com.example.data.catalog.YieldComparisonSeries
 import com.example.data.local.AppLanguage
 import com.example.data.local.CurrencyOption
 import com.example.data.local.FarmCropEntity
@@ -283,11 +290,71 @@ private fun HarvestForecastSection(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
+
+                        val comparison = remember(crop) { YieldComparisonEngine.buildForCrop(crop) }
+                        YieldComparisonChartCard(comparison = comparison)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun YieldComparisonChartCard(comparison: YieldComparisonSeries) {
+    val actualColor = MaterialTheme.colorScheme.primary
+    val histColor = MaterialTheme.colorScheme.secondary
+    val formulaColor = MaterialTheme.colorScheme.tertiary
+    val aiColor = MaterialTheme.colorScheme.outline
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
+    val actualVal = comparison.actualRecordedKg ?: 0.0
+    val formulaMid = (comparison.formulaEstimateLowKg + comparison.formulaEstimateHighKg) / 2.0
+    val maxVal = maxOf(actualVal, comparison.historicalBenchmarkKg, formulaMid, comparison.aiScenarioKg, 1.0).toFloat()
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    Text("Yield Source Comparison (${comparison.cropName})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    Canvas(modifier = Modifier.fillMaxWidth().height(72.dp)) {
+        val barH = 11.dp.toPx()
+        val gap = 7.dp.toPx()
+        val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+        val rows = listOf(
+            actualVal to actualColor,
+            comparison.historicalBenchmarkKg to histColor,
+            formulaMid to formulaColor,
+            comparison.aiScenarioKg to aiColor
+        )
+        rows.forEachIndexed { idx, (value, color) ->
+            val y = idx * (barH + gap)
+            drawRoundRect(trackColor, Offset(0f, y), Size(size.width, barH), radius)
+            val w = (size.width * (value.toFloat() / maxVal)).coerceIn(0f, size.width)
+            if (value > 0) {
+                drawRoundRect(color, Offset(0f, y), Size(w.coerceAtLeast(8f), barH), radius)
+            }
+        }
+    }
+    Text(
+        "• Actual Recorded: " + (comparison.actualRecordedKg?.let { "${"%,.0f".format(it)} kg" } ?: "Not logged yet (tap Log kg / Water in Planner)"),
+        style = MaterialTheme.typography.labelSmall,
+        color = actualColor
+    )
+    Text("• Historical Benchmark Avg: ${"%,.0f".format(comparison.historicalBenchmarkKg)} kg", style = MaterialTheme.typography.labelSmall, color = histColor)
+    Text(
+        "• Formula Estimate Band: ${"%,.0f".format(comparison.formulaEstimateLowKg)} – ${"%,.0f".format(comparison.formulaEstimateHighKg)} kg",
+        style = MaterialTheme.typography.labelSmall,
+        color = formulaColor
+    )
+    Text("• AI Care Scenario (Illustrative): ${"%,.0f".format(comparison.aiScenarioKg)} kg", style = MaterialTheme.typography.labelSmall)
+    comparison.waterEfficiencyKgPer1000L?.let { eff ->
+        Text(
+            "• Water Productivity: ${"%.2f".format(eff)} kg / 1,000 L (${"%,.0f".format(comparison.waterUsageLiters)} L used)",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+    Text(comparison.formulaAssumptions, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(comparison.dataClassificationNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun benchmarkYieldForCrop(cropName: String): Triple<Double, Double, Double> {

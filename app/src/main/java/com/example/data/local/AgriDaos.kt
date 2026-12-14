@@ -21,10 +21,50 @@ interface FarmCropDao {
     @Query("UPDATE farm_crops SET growthStage = :stage, status = :status WHERE id = :id")
     suspend fun updateStageAndStatus(id: Long, stage: String, status: String)
 
+    @Query("UPDATE farm_crops SET growthStage = :stage, status = :status, waterUsageLiters = :waterLiters, actualYieldKg = :actualYieldKg, harvestNotes = :harvestNotes WHERE id = :id")
+    suspend fun updateStageAndHarvest(
+        id: Long,
+        stage: String,
+        status: String,
+        waterLiters: Double,
+        actualYieldKg: Double?,
+        harvestNotes: String
+    )
+
     @Query("SELECT * FROM farm_crops WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): FarmCropEntity?
 
     @Query("DELETE FROM farm_crops WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface FarmLocationDao {
+    @Query("SELECT * FROM farm_locations ORDER BY isPrimary DESC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<FarmLocationEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(farm: FarmLocationEntity): Long
+
+    @Query("UPDATE farm_locations SET isPrimary = CASE WHEN id = :id THEN 1 ELSE 0 END")
+    suspend fun setPrimary(id: Long)
+
+    @Query("SELECT * FROM farm_locations WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FarmLocationEntity?
+
+    @Query("DELETE FROM farm_locations WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SavedPlantingPlanDao {
+    @Query("SELECT * FROM saved_planting_plans ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<SavedPlantingPlanEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(plan: SavedPlantingPlanEntity): Long
+
+    @Query("DELETE FROM saved_planting_plans WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
 
@@ -207,3 +247,58 @@ interface ExpertReferralDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(referral: ExpertReferralEntity): Long
 }
+
+@Dao
+interface FarmLivestockDao {
+    @Query("SELECT * FROM farm_livestock ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<FarmLivestockEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(livestock: FarmLivestockEntity): Long
+
+    @Update
+    suspend fun update(livestock: FarmLivestockEntity)
+
+    @Query("SELECT * FROM farm_livestock WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): FarmLivestockEntity?
+
+    @Query("DELETE FROM farm_livestock WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface AppNotificationDao {
+    @Query("SELECT * FROM app_notifications ORDER BY createdAtMillis DESC LIMIT 60")
+    fun observeAll(): Flow<List<AppNotificationEntity>>
+
+    @Query("SELECT COUNT(*) FROM app_notifications WHERE isRead = 0")
+    fun observeUnreadCount(): Flow<Int>
+
+    @Query("SELECT * FROM app_notifications WHERE dedupeKey = :dedupeKey LIMIT 1")
+    suspend fun getByDedupeKey(dedupeKey: String): AppNotificationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(notification: AppNotificationEntity): Long
+
+    @Query("UPDATE app_notifications SET isRead = :isRead WHERE id = :id")
+    suspend fun setRead(id: Long, isRead: Boolean)
+
+    @Query("UPDATE app_notifications SET isRead = 1 WHERE isRead = 0")
+    suspend fun markAllRead()
+
+    @Query("DELETE FROM app_notifications WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface StoredFileDao {
+    @Query("SELECT * FROM stored_files ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<StoredFileEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(file: StoredFileEntity): Long
+
+    @Query("DELETE FROM stored_files WHERE objectKey = :objectKey")
+    suspend fun deleteByObjectKey(objectKey: String)
+}
+

@@ -10,7 +10,9 @@ data class KnowledgeArticleItem(
     val sourceOrganization: String,
     val sourceUrl: String,
     val verificationStatus: String,
-    val lastReviewedDate: String
+    val lastReviewedDate: String,
+    val countryRelevance: String = "Global",
+    val cropRelevance: String = "General"
 )
 
 data class CropVarietyPreset(
@@ -151,7 +153,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "KALRO Soil Fertility & Crop Nutrition Program",
             sourceUrl = "https://www.kalro.org",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global, Kenya, Uganda, Tanzania, Ethiopia, Brazil",
+            cropRelevance = "Maize, Beans, Potatoes, Coffee, Tea, Wheat"
         ),
         KnowledgeArticleItem(
             slug = "fao-drip-water-efficiency",
@@ -163,7 +167,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "FAO Water & Smallholder Irrigation Guidelines",
             sourceUrl = "https://www.fao.org",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global, Kenya, India, United States, Spain, South Africa",
+            cropRelevance = "Tomatoes, Onions, Capsicum, Kale, Spinach, Watermelons"
         ),
         KnowledgeArticleItem(
             slug = "fao-ipm-scouting",
@@ -175,7 +181,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "FAO Farmer Field School IPM Manual",
             sourceUrl = "https://www.fao.org",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global",
+            cropRelevance = "Tomatoes, Potatoes, Cabbages, Maize, Beans, Capsicum"
         ),
         KnowledgeArticleItem(
             slug = "egerton-conservation-ag",
@@ -187,7 +195,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "Egerton University & Kenya Ministry of Agriculture",
             sourceUrl = "https://www.egerton.ac.ke",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Kenya, Uganda, Tanzania, Rwanda, Nigeria, Ghana, Brazil",
+            cropRelevance = "Maize, Beans, Groundnuts, Wheat"
         ),
         KnowledgeArticleItem(
             slug = "kalro-maize-hermetic-storage",
@@ -199,7 +209,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "KALRO Post-Harvest Extension Brief",
             sourceUrl = "https://www.kalro.org",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global, Kenya, Uganda, Nigeria, India, United States",
+            cropRelevance = "Maize, Beans, Groundnuts, Rice, Wheat"
         ),
         KnowledgeArticleItem(
             slug = "dvs-livestock-biosecurity",
@@ -211,7 +223,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "Kenya Directorate of Veterinary Services / FAO",
             sourceUrl = "https://kilimo.go.ke",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global, Kenya, Uganda, United Kingdom, Australia",
+            cropRelevance = "Livestock"
         ),
         KnowledgeArticleItem(
             slug = "agribusiness-value-addition",
@@ -223,7 +237,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "JKUAT Agribusiness & Extension Services",
             sourceUrl = "https://www.jkuat.ac.ke",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global",
+            cropRelevance = "Tomatoes, Onions, Potatoes, Avocados, Coffee, Tea"
         ),
         KnowledgeArticleItem(
             slug = "farm-gross-margin-records",
@@ -235,7 +251,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "Ministry of Agriculture Extension Handbook",
             sourceUrl = "https://kilimo.go.ke",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global",
+            cropRelevance = "General"
         ),
         KnowledgeArticleItem(
             slug = "agtech-solar-sensors",
@@ -247,7 +265,9 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "FAO Digital & Climate-Smart Agriculture",
             sourceUrl = "https://www.fao.org",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Global, Kenya, India, Australia, United States, Spain",
+            cropRelevance = "Tomatoes, Onions, Capsicum, Bananas, Avocados"
         ),
         KnowledgeArticleItem(
             slug = "kalro-swahili-udongo-maji",
@@ -259,7 +279,23 @@ object KnowledgeBaseCatalog {
             sourceOrganization = "KALRO & Huduma za Ugani",
             sourceUrl = "https://www.kalro.org",
             verificationStatus = "Reference Cited — Pending Local Review",
-            lastReviewedDate = "2026-01-15"
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "Kenya, Tanzania, Uganda, Rwanda",
+            cropRelevance = "Maize, Tomatoes, Beans, Kale, Spinach"
+        ),
+        KnowledgeArticleItem(
+            slug = "global-temperate-frost-cover",
+            title = "Spring Soil Warming, Frost Protection & Cover Cropping",
+            category = "Sustainable Farming",
+            description = "Managing frost dates, legume cover crops, and reduced tillage across temperate regions.",
+            fullLesson = "Track 7-day minimum temperatures before transplanting warm-season crops outdoors. Winter cereal rye or crimson clover cover crops protect bare topsoil from winter wind erosion and build organic matter before spring termination.",
+            language = "en",
+            sourceOrganization = "FAO & International Agronomy Extension Synthesis",
+            sourceUrl = "https://www.fao.org",
+            verificationStatus = "Reference Cited — Pending Local Review",
+            lastReviewedDate = "2026-01-15",
+            countryRelevance = "United States, Canada, United Kingdom, France, Germany, Spain",
+            cropRelevance = "Wheat, Potatoes, Cabbages, Onions, Carrots"
         )
     )
 }

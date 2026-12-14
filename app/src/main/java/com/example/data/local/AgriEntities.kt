@@ -16,7 +16,47 @@ data class FarmCropEntity(
     val notes: String,
     val plantingMethod: String = "Direct Seeding",
     val irrigationMethod: String = "Rainfed",
-    val status: String = "Active" // Active, Harvested
+    val status: String = "Active", // Active, Harvested
+    val waterUsageLiters: Double = 0.0,
+    val actualYieldKg: Double? = null,
+    val harvestNotes: String = ""
+)
+
+@Entity(tableName = "farm_locations")
+data class FarmLocationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val farmName: String,
+    val country: String,
+    val region: String,
+    val county: String,
+    val townLocation: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val elevationM: Double? = null,
+    val sizeAcres: Double = 2.0,
+    val soilType: String = "Red Volcanic Loam",
+    val waterAvailability: String = "Seasonal Rain + Tank",
+    val farmingSystem: String = "Mixed Smallholder",
+    val isPrimary: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "saved_planting_plans")
+data class SavedPlantingPlanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val country: String,
+    val region: String,
+    val cropName: String,
+    val variety: String = "Standard",
+    val primaryWindow: String,
+    val alternativeWindow: String,
+    val landPrepGuidance: String,
+    val seedPrepGuidance: String,
+    val waterManagementGuidance: String,
+    val seasonalNotes: String,
+    val risksAndUncertainties: String,
+    val explanation: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "farm_activities")
@@ -89,6 +129,8 @@ data class KnowledgeArticleEntity(
     val sourceUrl: String,
     val verificationStatus: String = "Reference Cited — Pending Local Review",
     val lastReviewedDate: String = "2026-01-15",
+    val countryRelevance: String = "Global",
+    val cropRelevance: String = "General",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -112,7 +154,7 @@ data class AiMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val role: String, // user or assistant
     val text: String,
-    val language: String, // en or sw
+    val language: String, // en, sw, fr, es, pt, ar, hi
     val isPlaceholderNotice: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 )
@@ -153,7 +195,10 @@ data class MarketEntryEntity(
     val unit: String,
     val trend: String, // UP, DOWN, STABLE
     val buyerInfo: String,
-    val sourceLabel: String, // Sample Reference or Farmer Submitted
+    val sourceLabel: String, // Sample Reference, Farmer Submitted, Verified Provider
+    val dataProvider: String = "AgriSmart Reference Catalog",
+    val collectionDate: String = "2026-01-15",
+    val verificationStatus: String = "sample_reference",
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -179,3 +224,44 @@ data class ExpertReferralEntity(
     val status: String = "Prepared for Extension Officer",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "farm_livestock")
+data class FarmLivestockEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val species: String,
+    val herdName: String,
+    val headCount: Int = 1,
+    val purpose: String = "Mixed",
+    val housingType: String = "Semi-Intensive",
+    val vaccinationNotes: String = "",
+    val nextVaccinationAtMillis: Long? = null,
+    val healthStatus: String = "Healthy",
+    val photoObjectKey: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "app_notifications")
+data class AppNotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val remoteId: String = "",
+    val category: String,
+    val title: String,
+    val message: String,
+    val isRead: Boolean = false,
+    val dedupeKey: String,
+    val channel: String = "in_app",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "stored_files")
+data class StoredFileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val bucket: String = "crop-photos",
+    val objectKey: String,
+    val fileCategory: String = "crop_photo",
+    val mimeType: String = "image/jpeg",
+    val sizeBytes: Long = 0L,
+    val localUriString: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+

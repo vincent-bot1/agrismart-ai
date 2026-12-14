@@ -26,6 +26,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.AiAdvisorSpecialty
 import com.example.data.local.AiMessageEntity
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmerProfile
@@ -57,6 +59,8 @@ fun AiAssistantScreen(
     profile: FarmerProfile,
     messages: List<AiMessageEntity>,
     isThinking: Boolean,
+    selectedAdvisor: AiAdvisorSpecialty = AiAdvisorSpecialty.LEARNING_TUTOR,
+    onSelectAdvisor: (AiAdvisorSpecialty) -> Unit = {},
     onSendQuestion: (String) -> Unit,
     onSaveLesson: (title: String, content: String) -> Unit,
     onToggleAiConsent: (Boolean) -> Unit,
@@ -121,6 +125,24 @@ fun AiAssistantScreen(
                 Spacer(modifier = Modifier.height(6.dp))
             }
             SafetyNoticeCard(text = s.safetyDisclaimer, isWarning = false)
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 8 Specialized AI Advisors Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AiAdvisorSpecialty.entries.forEach { specialty ->
+                    FilterChip(
+                        selected = selectedAdvisor == specialty,
+                        onClick = { onSelectAdvisor(specialty) },
+                        label = { Text(if (isSw) specialty.labelSw else specialty.labelEn) },
+                        modifier = Modifier.testTag("advisor_chip_${specialty.apiKey}")
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(6.dp))
 
             // Farm Context Consent Toggle

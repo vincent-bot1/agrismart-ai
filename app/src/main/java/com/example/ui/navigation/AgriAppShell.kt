@@ -63,6 +63,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.weather.WeatherUiState
 import com.example.i18n.AppStrings
 import com.example.ui.AgriViewModel
 import com.example.ui.screens.AcademyScreen
@@ -116,6 +117,17 @@ fun AgriAppShell(viewModel: AgriViewModel) {
     val adminPosts by viewModel.adminAllPosts.collectAsStateWithLifecycle()
     val commentsByPost by viewModel.commentsByPostId.collectAsStateWithLifecycle()
     val marketEntries by viewModel.marketEntries.collectAsStateWithLifecycle()
+    val farmLivestock by viewModel.farmLivestock.collectAsStateWithLifecycle()
+    val appNotifications by viewModel.appNotifications.collectAsStateWithLifecycle()
+    val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
+    val storedFiles by viewModel.storedFiles.collectAsStateWithLifecycle()
+    val farmLocations by viewModel.farmLocations.collectAsStateWithLifecycle()
+    val savedPlantingPlans by viewModel.savedPlantingPlans.collectAsStateWithLifecycle()
+    val isRefreshingMarkets by viewModel.isRefreshingMarkets.collectAsStateWithLifecycle()
+    val marketFeedStatus by viewModel.marketFeedStatus.collectAsStateWithLifecycle()
+    val selectedAdvisor by viewModel.selectedAdvisor.collectAsStateWithLifecycle()
+    val adminDashboardStats by viewModel.adminDashboardStats.collectAsStateWithLifecycle()
+    val isAdminLoading by viewModel.isAdminLoading.collectAsStateWithLifecycle()
     val isAuthBusy by viewModel.isAuthBusy.collectAsStateWithLifecycle()
     val authStatusMessage by viewModel.authStatusMessage.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
@@ -283,14 +295,20 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 profile = profile,
                                 weatherState = weatherState,
                                 activeCrops = farmCrops,
+                                livestock = farmLivestock,
                                 activities = farmActivities,
                                 lessonProgress = lessonProgress,
                                 financials = farmFinancials,
                                 aiMessages = aiMessages,
                                 savedRecommendations = savedRecommendations,
+                                notifications = appNotifications,
+                                unreadNotificationCount = unreadNotificationCount,
                                 customCoursesCount = customCourses.size,
                                 onNavigate = { navigateTo(it) },
-                                onLanguageChange = { viewModel.setLanguage(it) }
+                                onLanguageChange = { viewModel.setLanguage(it) },
+                                onMarkNotificationRead = viewModel::markNotificationRead,
+                                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
+                                onUpdateNotificationPrefs = viewModel::updateNotificationPrefs
                             )
                         }
                         composable(Routes.AI_ASSISTANT) {
@@ -298,6 +316,8 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 profile = profile,
                                 messages = aiMessages,
                                 isThinking = isAiThinking,
+                                selectedAdvisor = selectedAdvisor,
+                                onSelectAdvisor = viewModel::selectAdvisorSpecialty,
                                 onSendQuestion = { viewModel.sendAiQuestion(it) },
                                 onSaveLesson = { title, content -> viewModel.saveAiLesson(title, content) },
                                 onToggleAiConsent = { viewModel.setAiConsent(it) },
@@ -308,9 +328,13 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                         composable(Routes.RECOMMENDER) {
                             CropRecommenderScreen(
                                 profile = profile,
+                                weatherReport = (weatherState as? WeatherUiState.Verified)?.report,
+                                savedPlantingPlans = savedPlantingPlans,
                                 onSaveRecommendations = { input, recs ->
                                     viewModel.saveCropRecommendations(input, recs)
                                 },
+                                onSavePlantingPlan = viewModel::savePlantingPlan,
+                                onDeletePlantingPlan = viewModel::deletePlantingPlan,
                                 onOpenAcademy = { navigateTo(Routes.ACADEMY) },
                                 onBack = { navController.popBackStack() }
                             )
@@ -360,8 +384,11 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                         composable(Routes.WEATHER) {
                             WeatherScreen(
                                 language = profile.language,
-                                selectedRegion = profile.region,
+                                selectedRegion = (weatherState as? WeatherUiState.Verified)?.report?.regionName ?: profile.region,
                                 weatherState = weatherState,
+                                savedFarms = farmLocations,
+                                onSearchLocations = viewModel::lookupTownCoordinates,
+                                onSelectGlobalCoord = viewModel::selectGlobalWeatherCoord,
                                 onSelectRegion = { viewModel.setRegion(it) },
                                 onRefresh = { viewModel.refreshWeather() },
                                 onBack = { navController.popBackStack() }
@@ -371,11 +398,16 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                             FarmPlannerScreen(
                                 language = profile.language,
                                 crops = farmCrops,
+                                livestock = farmLivestock,
                                 activities = farmActivities,
                                 financials = farmFinancials,
                                 onAddCrop = viewModel::addFarmCrop,
                                 onAdvanceCropStage = viewModel::advanceCropStage,
+                                onUpdateCropHarvest = viewModel::updateCropHarvest,
                                 onDeleteCrop = viewModel::deleteFarmCrop,
+                                onAddLivestock = viewModel::addFarmLivestock,
+                                onUpdateLivestockHealth = viewModel::updateLivestockHealth,
+                                onDeleteLivestock = viewModel::deleteFarmLivestock,
                                 onAddActivity = viewModel::addFarmActivity,
                                 onUpdateActivity = viewModel::updateFarmActivity,
                                 onToggleActivity = viewModel::toggleActivityCompleted,
@@ -390,6 +422,9 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 language = profile.language,
                                 currency = profile.currency,
                                 entries = marketEntries,
+                                isRefreshingMarkets = isRefreshingMarkets,
+                                marketFeedStatus = marketFeedStatus,
+                                onRefreshFeeds = viewModel::refreshMarketFeeds,
                                 onCurrencyChange = viewModel::setCurrency,
                                 onSubmitEntry = viewModel::submitMarketEntry,
                                 onBack = { navController.popBackStack() }
@@ -420,15 +455,23 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                         composable(Routes.MY_FARM) {
                             MyFarmScreen(
                                 profile = profile,
+                                farmLocations = farmLocations,
+                                storedFiles = storedFiles,
                                 isAuthBusy = isAuthBusy,
                                 authStatusMessage = authStatusMessage,
                                 onSaveProfile = viewModel::updateProfile,
+                                onAddFarmLocation = viewModel::addFarmLocation,
+                                onSelectPrimaryFarm = viewModel::selectPrimaryFarmLocation,
+                                onDeleteFarmLocation = viewModel::deleteFarmLocation,
+                                onLookupTownCoordinates = viewModel::lookupTownCoordinates,
                                 onSignUpNeon = viewModel::signUpNeon,
                                 onSignInNeon = viewModel::signInNeon,
                                 onSendPasswordReset = viewModel::sendPasswordReset,
                                 onSyncProfile = viewModel::syncProfileToNeon,
                                 onPullCloudData = viewModel::pullCloudDataFromNeon,
                                 onSignOutNeon = viewModel::signOutNeon,
+                                onUploadVaultDocument = viewModel::uploadVaultDocument,
+                                onDeleteVaultFile = viewModel::deleteVaultFile,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -439,6 +482,7 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onCurrencyChange = viewModel::setCurrency,
                                 onThemeChange = viewModel::setThemeMode,
                                 onAdminRoleChange = viewModel::setAdminRole,
+                                onUpdateNotificationPrefs = viewModel::updateNotificationPrefs,
                                 onOpenAdminDashboard = { navigateTo(Routes.ADMIN) },
                                 onBack = { navController.popBackStack() }
                             )
@@ -446,10 +490,17 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                         composable(Routes.ADMIN) {
                             AdminDashboardScreen(
                                 isAdmin = profile.isAdminRole,
+                                userRole = profile.userRole,
+                                adminSnapshot = adminDashboardStats,
+                                isAdminLoading = isAdminLoading,
                                 allPosts = adminPosts,
                                 marketEntries = marketEntries,
                                 customCourses = customCourses,
                                 knowledgeArticles = knowledgeArticles,
+                                onRefreshMonitoring = viewModel::refreshAdminDashboard,
+                                onUpdateUserRole = viewModel::updateAdminUserRole,
+                                onToggleProvider = viewModel::toggleAdminProvider,
+                                onTriggerCron = viewModel::triggerAdminCronJob,
                                 onToggleHidePost = viewModel::setPostHidden,
                                 onClearReports = viewModel::clearPostReports,
                                 onDeleteMarketEntry = viewModel::deleteMarketEntry,
