@@ -206,16 +206,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await sql`
           INSERT INTO farms (
             owner_id, farm_name, country, region, county, town_location,
-            latitude, longitude, elevation_m, size_acres, soil_type,
-            water_availability, farming_system, budget_kes
+            district_locality, latitude, longitude, elevation_m, size_acres,
+            land_unit, terrain, soil_type, water_availability, farming_system,
+            irrigation_method, main_crops_json, livestock_categories_json, description, budget_kes
           )
           VALUES (
             ${uid}, ${clampString(d.farm_name, 100, 'My Farm')}, ${clampString(d.country, 80, 'Kenya')},
             ${clampString(d.region, 80, 'Rift Valley')}, ${clampString(d.county, 80, 'Nakuru')},
-            ${clampString(d.town_location, 100)}, ${lat}, ${lon}, ${elev},
-            ${toPositiveNumber(d.size_acres, 1, 100_000)}, ${clampString(d.soil_type, 80, 'Red Volcanic Loam')},
+            ${clampString(d.town_location, 100)}, ${clampString(d.district_locality, 100)},
+            ${lat}, ${lon}, ${elev},
+            ${toPositiveNumber(d.size_acres, 1, 100_000)},
+            ${clampString(d.land_unit, 24, 'Acres')}, ${clampString(d.terrain, 60, 'Gentle Slope')},
+            ${clampString(d.soil_type, 80, 'Red Volcanic Loam')},
             ${clampString(d.water_availability, 80, 'Seasonal Rain + Tank')},
-            ${clampString(d.farming_system, 80, 'Mixed Smallholder')}, ${toPositiveNumber(d.budget_kes, 50000)}
+            ${clampString(d.farming_system, 80, 'Mixed Smallholder')},
+            ${clampString(d.irrigation_method, 60, 'Rainfed')},
+            ${JSON.stringify(Array.isArray(d.main_crops) ? d.main_crops : [])}::jsonb,
+            ${JSON.stringify(Array.isArray(d.livestock_categories) ? d.livestock_categories : [])}::jsonb,
+            ${clampString(d.description, 800)}, ${toPositiveNumber(d.budget_kes, 50000)}
           )
         `;
         break;
@@ -272,11 +280,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         break;
       case 'farm_activities':
         await sql`
-          INSERT INTO farm_activities (user_id, crop_name, title, category, scheduled_at, is_completed, notes)
+          INSERT INTO farm_activities (
+            user_id, plot_name, crop_name, title, category, scheduled_at,
+            is_completed, status, priority, assigned_member_name, season_label, notes
+          )
           VALUES (
-            ${uid}, ${clampString(d.crop_name, 80)}, ${clampString(d.title, 160)},
+            ${uid}, ${clampString(d.plot_name, 80, 'Main Plot')}, ${clampString(d.crop_name, 80)}, ${clampString(d.title, 160)},
             ${clampString(d.category, 60, 'Planting')}, ${clampString(d.scheduled_at, 40, new Date().toISOString())},
-            ${Boolean(d.is_completed ?? false)}, ${clampString(d.notes, 500)}
+            ${Boolean(d.is_completed ?? false)}, ${clampString(d.status, 24, Boolean(d.is_completed) ? 'Completed' : 'Pending')},
+            ${clampString(d.priority, 20, 'Medium')}, ${clampString(d.assigned_member_name, 100)},
+            ${clampString(d.season_label, 60)}, ${clampString(d.notes, 500)}
           )
         `;
         break;
@@ -501,6 +514,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await sql`
           UPDATE farm_activities
           SET is_completed = ${Boolean(d.is_completed ?? false)},
+              status = COALESCE(NULLIF(${clampString(d.status, 24)}, ''), status),
+              priority = COALESCE(NULLIF(${clampString(d.priority, 20)}, ''), priority),
+              assigned_member_name = COALESCE(NULLIF(${clampString(d.assigned_member_name, 100)}, ''), assigned_member_name),
               category = COALESCE(NULLIF(${clampString(d.category, 60)}, ''), category),
               scheduled_at = COALESCE(NULLIF(${clampString(d.scheduled_at, 40)}, '')::timestamptz, scheduled_at),
               notes = COALESCE(NULLIF(${clampString(d.notes, 500)}, ''), notes)

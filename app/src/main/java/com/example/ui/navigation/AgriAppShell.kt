@@ -75,6 +75,14 @@ import com.example.ui.screens.CropFarmingScreen
 import com.example.ui.screens.CropRecommenderScreen
 import com.example.ui.screens.DiseaseIdScreen
 import com.example.ui.screens.FarmPlannerScreen
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.WaterDrop
+import com.example.ui.screens.AgriSmartMarketplaceScreen
+import com.example.ui.screens.FarmFinanceAnalyticsScreen
+import com.example.ui.screens.FarmPlotsSoilScreen
+import com.example.ui.screens.HealthCentreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LivestockScreen
 import com.example.ui.screens.MarketInfoScreen
@@ -108,6 +116,12 @@ fun AgriAppShell(viewModel: AgriViewModel) {
     val savedRecommendations by viewModel.savedRecommendations.collectAsStateWithLifecycle()
     val knowledgeArticles by viewModel.knowledgeArticles.collectAsStateWithLifecycle()
     val diseaseReports by viewModel.diseaseReports.collectAsStateWithLifecycle()
+    val healthKnowledge by viewModel.healthKnowledge.collectAsStateWithLifecycle()
+    val livestockAnimals by viewModel.livestockAnimals.collectAsStateWithLifecycle()
+    val livestockHealthReports by viewModel.livestockHealthReports.collectAsStateWithLifecycle()
+    val livestockCareRecords by viewModel.livestockCareRecords.collectAsStateWithLifecycle()
+    val isAnalyzingLivestock by viewModel.isAnalyzingLivestock.collectAsStateWithLifecycle()
+    val latestLivestockResult by viewModel.latestLivestockResult.collectAsStateWithLifecycle()
     val expertReferrals by viewModel.expertReferrals.collectAsStateWithLifecycle()
     val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
     val isAiThinking by viewModel.isAiThinking.collectAsStateWithLifecycle()
@@ -122,9 +136,36 @@ fun AgriAppShell(viewModel: AgriViewModel) {
     val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val storedFiles by viewModel.storedFiles.collectAsStateWithLifecycle()
     val farmLocations by viewModel.farmLocations.collectAsStateWithLifecycle()
+    val farmPlots by viewModel.farmPlots.collectAsStateWithLifecycle()
+    val irrigationLogs by viewModel.irrigationLogs.collectAsStateWithLifecycle()
+    val soilTests by viewModel.soilTests.collectAsStateWithLifecycle()
+    val farmIncomeSales by viewModel.farmIncomeSales.collectAsStateWithLifecycle()
+    val cropHarvests by viewModel.cropHarvests.collectAsStateWithLifecycle()
+    val farmAssets by viewModel.farmAssets.collectAsStateWithLifecycle()
     val savedPlantingPlans by viewModel.savedPlantingPlans.collectAsStateWithLifecycle()
     val isRefreshingMarkets by viewModel.isRefreshingMarkets.collectAsStateWithLifecycle()
     val marketFeedStatus by viewModel.marketFeedStatus.collectAsStateWithLifecycle()
+    val marketplaceProfile by viewModel.marketplaceProfile.collectAsStateWithLifecycle()
+    val marketplaceListings by viewModel.marketplaceListings.collectAsStateWithLifecycle()
+    val buyerRequirements by viewModel.buyerRequirements.collectAsStateWithLifecycle()
+    val supplierProfiles by viewModel.supplierProfiles.collectAsStateWithLifecycle()
+    val marketplaceInquiries by viewModel.marketplaceInquiries.collectAsStateWithLifecycle()
+    val marketplaceOrders by viewModel.marketplaceOrders.collectAsStateWithLifecycle()
+    val marketplaceFavorites by viewModel.marketplaceFavorites.collectAsStateWithLifecycle()
+    val isMarketplaceBusy by viewModel.isMarketplaceBusy.collectAsStateWithLifecycle()
+    val marketplaceAiResult by viewModel.marketplaceAiResult.collectAsStateWithLifecycle()
+    val academyCourses by viewModel.academyCourses.collectAsStateWithLifecycle()
+    val academyEnrollments by viewModel.academyEnrollments.collectAsStateWithLifecycle()
+    val academyLessonStates by viewModel.academyLessonStates.collectAsStateWithLifecycle()
+    val academyQuizAttempts by viewModel.academyQuizAttempts.collectAsStateWithLifecycle()
+    val academyCertificates by viewModel.academyCertificates.collectAsStateWithLifecycle()
+    val academyLearningPaths by viewModel.academyLearningPaths.collectAsStateWithLifecycle()
+    val academyDiscussions by viewModel.academyDiscussions.collectAsStateWithLifecycle()
+    val isAcademyBusy by viewModel.isAcademyBusy.collectAsStateWithLifecycle()
+    val academyTutorAnswer by viewModel.academyTutorAnswer.collectAsStateWithLifecycle()
+    val latestAcademyQuizResult by viewModel.latestAcademyQuizResult.collectAsStateWithLifecycle()
+    val latestCertVerification by viewModel.latestCertVerification.collectAsStateWithLifecycle()
+    val academyAiDraftPreview by viewModel.academyAiDraftPreview.collectAsStateWithLifecycle()
     val selectedAdvisor by viewModel.selectedAdvisor.collectAsStateWithLifecycle()
     val adminDashboardStats by viewModel.adminDashboardStats.collectAsStateWithLifecycle()
     val isAdminLoading by viewModel.isAdminLoading.collectAsStateWithLifecycle()
@@ -159,9 +200,13 @@ fun AgriAppShell(viewModel: AgriViewModel) {
         add(NavDest(Routes.CROPS, s.navCrops, Icons.Default.Eco))
         add(NavDest(Routes.LIVESTOCK, s.navLivestock, Icons.Default.Pets))
         add(NavDest(Routes.ACADEMY, s.navAcademy, Icons.Default.School))
+        add(NavDest(Routes.HEALTH_CENTRE, s.navHealthCentre, Icons.Default.HealthAndSafety))
         add(NavDest(Routes.DISEASE_ID, s.navDiseaseId, Icons.Default.BugReport))
         add(NavDest(Routes.WEATHER, s.navWeather, Icons.Default.Cloud))
         add(NavDest(Routes.PLANNER, s.navPlanner, Icons.Default.CalendarMonth))
+        add(NavDest(Routes.PLOTS_SOIL_IRRIGATION, s.navPlotsIrrigation, Icons.Default.WaterDrop))
+        add(NavDest(Routes.FINANCE_ASSETS, s.navFinanceAssets, Icons.Default.Analytics))
+        add(NavDest(Routes.MARKETPLACE, s.navMarketplace, Icons.Default.ShoppingBag))
         add(NavDest(Routes.MARKET, s.navMarket, Icons.Default.Storefront))
         add(NavDest(Routes.CALCULATOR, s.navCalculator, Icons.Default.Calculate))
         add(NavDest(Routes.COMMUNITY, s.navCommunity, Icons.Default.Forum))
@@ -304,6 +349,9 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 notifications = appNotifications,
                                 unreadNotificationCount = unreadNotificationCount,
                                 customCoursesCount = customCourses.size,
+                                cropHealthCount = diseaseReports.size,
+                                livestockHealthCount = livestockHealthReports.size,
+                                careRemindersDue = livestockCareRecords.count { !it.isCompleted },
                                 onNavigate = { navigateTo(it) },
                                 onLanguageChange = { viewModel.setLanguage(it) },
                                 onMarkNotificationRead = viewModel::markNotificationRead,
@@ -360,7 +408,41 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                     viewModel.recordLessonCompletion(id, score, total)
                                 },
                                 onDeleteSavedLesson = { viewModel.deleteSavedLesson(it) },
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                profile = profile,
+                                academyCourses = academyCourses,
+                                academyEnrollments = academyEnrollments,
+                                academyLessonStates = academyLessonStates,
+                                academyQuizAttempts = academyQuizAttempts,
+                                academyCertificates = academyCertificates,
+                                academyLearningPaths = academyLearningPaths,
+                                academyDiscussions = academyDiscussions,
+                                adminAcademyStats = adminDashboardStats?.academyStats ?: com.example.data.neon.AdminAcademyStatsDto(),
+                                isAcademyBusy = isAcademyBusy,
+                                tutorAnswer = academyTutorAnswer,
+                                latestQuizResult = latestAcademyQuizResult,
+                                latestCertVerification = latestCertVerification,
+                                aiDraftPreview = academyAiDraftPreview,
+                                onSyncAcademy = viewModel::syncAcademyData,
+                                onEnrollCourse = viewModel::enrollInAcademyCourse,
+                                onCompleteCourseLesson = viewModel::completeAcademyLesson,
+                                onToggleSaveCourseLesson = viewModel::toggleSaveAcademyLesson,
+                                onSubmitCourseQuiz = viewModel::submitAcademyQuiz,
+                                onClearQuizResult = viewModel::clearLatestAcademyQuizResult,
+                                onClaimCertificate = viewModel::issueAcademyCertificate,
+                                onVerifyCertificate = viewModel::verifyCertificateByRef,
+                                onSaveCustomPath = viewModel::saveCustomLearningPath,
+                                onAskTutor = viewModel::askAcademyTutor,
+                                onCreateDiscussion = viewModel::createAcademyDiscussion,
+                                onReplyDiscussion = viewModel::replyAcademyDiscussion,
+                                onMarkHelpfulDiscussion = viewModel::markDiscussionHelpful,
+                                onReportDiscussion = viewModel::reportAcademyDiscussion,
+                                onUpdateAcademyNotificationPrefs = viewModel::updateAcademyNotificationPrefs,
+                                onAdminUpsertCourse = viewModel::adminUpsertAcademyCourse,
+                                onAdminGenerateAiDraft = viewModel::adminGenerateAiLessonDraft,
+                                onAdminReviewCourse = viewModel::adminReviewAcademyCourse,
+                                onAdminModerateDiscussion = viewModel::adminModerateAcademyDiscussion,
+                                onAdminRevokeCertificate = viewModel::adminRevokeAcademyCertificate
                             )
                         }
                         composable(Routes.DISEASE_ID) {
@@ -371,13 +453,38 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 latestResult = latestDiseaseResult,
                                 savedReports = diseaseReports,
                                 expertReferrals = expertReferrals,
-                                onAnalyzePhoto = { crop, notes, uri, b64, started, water, recent ->
-                                    viewModel.analyzeDiseasePhoto(crop, notes, uri, b64, started, water, recent)
+                                onAnalyzePhoto = { crop, notes, uri, b64, started, water, recent, stage, loc, cond, mime ->
+                                    viewModel.analyzeDiseasePhoto(crop, notes, uri, b64, started, water, recent, stage, loc, cond, mime)
                                 },
+                                onAnswerClarification = viewModel::answerCropClarification,
                                 onCreateReferral = { crop, summary ->
                                     viewModel.createExpertReferral(crop, summary)
                                 },
                                 onDeleteReport = { viewModel.deleteDiseaseReport(it) },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable(Routes.HEALTH_CENTRE) {
+                            HealthCentreScreen(
+                                profile = profile,
+                                healthKnowledge = healthKnowledge,
+                                cropReports = diseaseReports,
+                                livestockAnimals = livestockAnimals,
+                                livestockReports = livestockHealthReports,
+                                livestockCareRecords = livestockCareRecords,
+                                isAnalyzingLivestock = isAnalyzingLivestock,
+                                latestLivestockResult = latestLivestockResult,
+                                onOpenPlantDoctor = { navigateTo(Routes.DISEASE_ID) },
+                                onProposeKnowledgeEntry = viewModel::proposeHealthKnowledge,
+                                onRegisterLivestockAnimal = viewModel::registerLivestockAnimal,
+                                onAnalyzeLivestockHealth = viewModel::analyzeLivestockHealth,
+                                onAddCareRecord = viewModel::addLivestockCareRecord,
+                                onToggleCareCompleted = viewModel::toggleLivestockCareCompleted,
+                                onDeleteCareRecord = viewModel::deleteLivestockCareRecord,
+                                onUpdateCropReportFollowUp = viewModel::updateCropReportFollowUp,
+                                onUpdateLivestockReportFollowUp = viewModel::updateLivestockReportFollowUp,
+                                onRequestExpertReview = viewModel::requestHealthExpertReview,
+                                onSubmitHealthFeedback = viewModel::submitHealthFeedback,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -409,12 +516,56 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onUpdateLivestockHealth = viewModel::updateLivestockHealth,
                                 onDeleteLivestock = viewModel::deleteFarmLivestock,
                                 onAddActivity = viewModel::addFarmActivity,
+                                onAddActivityExtended = viewModel::addFarmActivityExtended,
                                 onUpdateActivity = viewModel::updateFarmActivity,
+                                onUpdateActivityStatus = viewModel::updateActivityStatus,
                                 onToggleActivity = viewModel::toggleActivityCompleted,
                                 onDeleteActivity = viewModel::deleteActivity,
                                 onAddFinancial = viewModel::addFinancialEntry,
                                 onDeleteFinancial = viewModel::deleteFinancialEntry,
+                                onOpenPlotsSoilIrrigation = { navigateTo(Routes.PLOTS_SOIL_IRRIGATION) },
+                                onOpenFinanceAssets = { navigateTo(Routes.FINANCE_ASSETS) },
                                 onBack = null
+                            )
+                        }
+                        composable(Routes.PLOTS_SOIL_IRRIGATION) {
+                            FarmPlotsSoilScreen(
+                                profile = profile,
+                                farmLocations = farmLocations,
+                                plots = farmPlots,
+                                irrigationLogs = irrigationLogs,
+                                soilTests = soilTests,
+                                weatherState = weatherState,
+                                onAddPlot = viewModel::addFarmPlot,
+                                onUpdatePlot = viewModel::updateFarmPlot,
+                                onDeletePlot = viewModel::deleteFarmPlot,
+                                onAddIrrigationLog = viewModel::addIrrigationLog,
+                                onDeleteIrrigationLog = viewModel::deleteIrrigationLog,
+                                onAddSoilTest = viewModel::addSoilTest,
+                                onDeleteSoilTest = viewModel::deleteSoilTest,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable(Routes.FINANCE_ASSETS) {
+                            FarmFinanceAnalyticsScreen(
+                                profile = profile,
+                                farmLocations = farmLocations,
+                                plots = farmPlots,
+                                crops = farmCrops,
+                                financials = farmFinancials,
+                                incomeSales = farmIncomeSales,
+                                harvests = cropHarvests,
+                                assets = farmAssets,
+                                onAddDetailedExpense = viewModel::addDetailedExpense,
+                                onDeleteFinancial = viewModel::deleteFinancialEntry,
+                                onAddIncomeSale = viewModel::addIncomeSale,
+                                onDeleteIncomeSale = viewModel::deleteIncomeSale,
+                                onAddCropHarvest = viewModel::addCropHarvest,
+                                onDeleteCropHarvest = viewModel::deleteCropHarvest,
+                                onAddFarmAsset = viewModel::addFarmAsset,
+                                onLogAssetMaintenance = viewModel::logAssetMaintenance,
+                                onDeleteFarmAsset = viewModel::deleteFarmAsset,
+                                onBack = { navController.popBackStack() }
                             )
                         }
                         composable(Routes.MARKET) {
@@ -427,6 +578,45 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onRefreshFeeds = viewModel::refreshMarketFeeds,
                                 onCurrencyChange = viewModel::setCurrency,
                                 onSubmitEntry = viewModel::submitMarketEntry,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable(Routes.MARKETPLACE) {
+                            AgriSmartMarketplaceScreen(
+                                profile = profile,
+                                mktProfile = marketplaceProfile,
+                                listings = marketplaceListings,
+                                requirements = buyerRequirements,
+                                suppliers = supplierProfiles,
+                                inquiries = marketplaceInquiries,
+                                orders = marketplaceOrders,
+                                favorites = marketplaceFavorites,
+                                marketEntries = marketEntries,
+                                isMarketplaceBusy = isMarketplaceBusy,
+                                isRefreshingMarkets = isRefreshingMarkets,
+                                marketFeedStatus = marketFeedStatus,
+                                aiResult = marketplaceAiResult,
+                                onSyncMarketplace = viewModel::syncMarketplace,
+                                onRefreshMarketFeeds = viewModel::refreshMarketFeeds,
+                                onCurrencyChange = viewModel::setCurrency,
+                                onSubmitMarketPrice = viewModel::submitMarketEntry,
+                                onCreateListing = viewModel::createMarketplaceListing,
+                                onTogglePauseListing = viewModel::toggleListingPaused,
+                                onRenewListing = viewModel::renewMarketplaceListing,
+                                onDeleteListing = viewModel::deleteMarketplaceListing,
+                                onCreateRequirement = viewModel::createBuyerRequirement,
+                                onRegisterSupplier = viewModel::registerSupplierProfile,
+                                onToggleFavorite = viewModel::toggleMarketplaceFavorite,
+                                onSendInquiry = viewModel::sendMarketplaceInquiry,
+                                onReplyInquiry = viewModel::replyToInquiry,
+                                onUpdateInquiryStatus = viewModel::updateInquiryStatus,
+                                onRecordOrder = viewModel::recordAgreedMarketplaceOrder,
+                                onAdvanceOrderStatus = viewModel::advanceMarketplaceOrderStatus,
+                                onSaveMarketplaceProfile = viewModel::saveMarketplaceProfile,
+                                onSubmitReview = viewModel::submitMarketplaceReview,
+                                onSubmitReport = viewModel::submitMarketplaceReport,
+                                onRunAiAssistant = viewModel::runMarketplaceAiAssistant,
+                                onClearAiResult = viewModel::clearMarketplaceAiResult,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -472,6 +662,8 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onSignOutNeon = viewModel::signOutNeon,
                                 onUploadVaultDocument = viewModel::uploadVaultDocument,
                                 onDeleteVaultFile = viewModel::deleteVaultFile,
+                                onOpenPlotsSoilIrrigation = { navigateTo(Routes.PLOTS_SOIL_IRRIGATION) },
+                                onOpenFinanceAssets = { navigateTo(Routes.FINANCE_ASSETS) },
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -497,10 +689,15 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 marketEntries = marketEntries,
                                 customCourses = customCourses,
                                 knowledgeArticles = knowledgeArticles,
+                                localHealthKnowledge = healthKnowledge,
                                 onRefreshMonitoring = viewModel::refreshAdminDashboard,
                                 onUpdateUserRole = viewModel::updateAdminUserRole,
                                 onToggleProvider = viewModel::toggleAdminProvider,
                                 onTriggerCron = viewModel::triggerAdminCronJob,
+                                onReviewRemoteHealthReport = viewModel::reviewRemoteHealthReport,
+                                onVerifyRemoteHealthKb = viewModel::verifyRemoteHealthKnowledge,
+                                onVerifyLocalHealthKb = viewModel::verifyLocalHealthKnowledge,
+                                onResolveRemoteExpertReview = viewModel::resolveRemoteExpertReview,
                                 onToggleHidePost = viewModel::setPostHidden,
                                 onClearReports = viewModel::clearPostReports,
                                 onDeleteMarketEntry = viewModel::deleteMarketEntry,
@@ -509,6 +706,20 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onAddKnowledgeArticle = viewModel::addKnowledgeArticle,
                                 onVerifyKnowledgeArticle = viewModel::verifyKnowledgeArticle,
                                 onDeleteKnowledgeArticle = viewModel::deleteKnowledgeArticle,
+                                onModerateMarketplaceListing = viewModel::adminModerateMarketplaceListing,
+                                onReviewSupplierApp = viewModel::adminReviewSupplierApplication,
+                                onResolveMarketplaceReport = viewModel::adminResolveMarketplaceReport,
+                                onModerateMarketPriceRecord = viewModel::adminModerateMarketPriceRecord,
+                                academyCourses = academyCourses,
+                                academyDiscussions = academyDiscussions,
+                                academyCertificates = academyCertificates,
+                                academyAiDraftPreview = academyAiDraftPreview,
+                                isAcademyBusy = isAcademyBusy,
+                                onAcademyUpsertCourse = viewModel::adminUpsertAcademyCourse,
+                                onAcademyGenerateAiDraft = viewModel::adminGenerateAiLessonDraft,
+                                onAcademyReviewCourse = viewModel::adminReviewAcademyCourse,
+                                onAcademyModerateDiscussion = viewModel::adminModerateAcademyDiscussion,
+                                onAcademyRevokeCertificate = viewModel::adminRevokeAcademyCertificate,
                                 onBack = { navController.popBackStack() }
                             )
                         }

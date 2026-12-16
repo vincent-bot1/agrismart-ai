@@ -104,29 +104,37 @@ fun MarketInfoScreen(
         trend: String,
         buyerInfo: String
     ) -> Unit,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    showTopBar: Boolean = true
 ) {
     val s = AppStrings.get(language)
     val isSw = language == AppLanguage.SWAHILI
     var activeTab by remember { mutableStateOf("Prices") }
     var query by remember { mutableStateOf("") }
     var filterCat by remember { mutableStateOf("All") }
+    var filterUnit by remember { mutableStateOf("All") }
     var verificationFilter by remember { mutableStateOf("All") }
     var showSubmitDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(entries, query, filterCat, verificationFilter) {
+    val availableUnits = remember(entries) {
+        (listOf("All") + entries.map { it.unit }.filter { it.isNotBlank() }).distinct()
+    }
+
+    val filtered = remember(entries, query, filterCat, filterUnit, verificationFilter) {
         entries.filter { e ->
             val catOk = filterCat == "All" || e.category == filterCat
+            val unitOk = filterUnit == "All" || e.unit.equals(filterUnit, ignoreCase = true)
             val verOk = when (verificationFilter) {
                 "Verified Provider" -> e.verificationStatus == "verified_provider"
-                "Farmer Submitted" -> e.verificationStatus == "user_submitted" || e.sourceLabel == "Farmer Submitted"
+                "Community / Unverified" -> e.verificationStatus == "user_submitted" || e.verificationStatus == "community_submitted_unverified" || e.sourceLabel.contains("Submitted", true)
                 "Sample Reference" -> e.verificationStatus == "sample_reference" || e.sourceLabel == "Sample Reference"
                 else -> true
             }
             val qOk = query.isBlank() ||
                 e.commodity.contains(query, ignoreCase = true) ||
-                e.marketLocation.contains(query, ignoreCase = true)
-            catOk && verOk && qOk
+                e.marketLocation.contains(query, ignoreCase = true) ||
+                e.collectionDate.contains(query, ignoreCase = true)
+            catOk && unitOk && verOk && qOk
         }
     }
 
@@ -155,7 +163,7 @@ fun MarketInfoScreen(
 
     Scaffold(
         topBar = {
-            if (onBack != null) {
+            if (showTopBar && onBack != null) {
                 AgriSubTopBar(title = s.navMarket, onBack = onBack)
             }
         },
@@ -267,13 +275,16 @@ fun MarketInfoScreen(
                         listOf("All", "Crop", "Livestock").forEach { cat ->
                             FilterChip(selected = filterCat == cat, onClick = { filterCat = cat }, label = { Text(cat) })
                         }
+                        availableUnits.take(6).forEach { u ->
+                            FilterChip(selected = filterUnit == u, onClick = { filterUnit = u }, label = { Text("Unit: $u") })
+                        }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("All", "Verified Provider", "Farmer Submitted", "Sample Reference").forEach { vf ->
+                        listOf("All", "Verified Provider", "Community / Unverified", "Sample Reference").forEach { vf ->
                             FilterChip(selected = verificationFilter == vf, onClick = { verificationFilter = vf }, label = { Text(vf) })
                         }
                     }
@@ -351,12 +362,12 @@ private fun MarketEntryCard(entry: MarketEntryEntity, currency: CurrencyOption) 
                     TagPill(
                         text = when (entry.verificationStatus) {
                             "verified_provider" -> "Verified Provider"
-                            "user_submitted" -> "Farmer Submitted"
+                            "user_submitted", "community_submitted_unverified" -> "Community Submitted (Unverified)"
                             else -> entry.sourceLabel
                         },
                         containerColor = when (entry.verificationStatus) {
                             "verified_provider" -> MaterialTheme.colorScheme.primaryContainer
-                            "user_submitted" -> MaterialTheme.colorScheme.secondaryContainer
+                            "user_submitted", "community_submitted_unverified" -> MaterialTheme.colorScheme.secondaryContainer
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         },
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant

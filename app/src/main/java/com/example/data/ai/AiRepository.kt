@@ -1,5 +1,6 @@
 package com.example.data.ai
 
+import com.example.data.catalog.HealthKnowledgeCatalog
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
@@ -40,9 +41,25 @@ data class DiseaseAnalysisResult(
     val uncertaintyLevel: String,
     val visibleSymptoms: String,
     val alternativeExplanations: List<String>,
+    val nutrientDeficiencies: List<String> = emptyList(),
+    val environmentalStresses: List<String> = emptyList(),
     val clarifyingQuestions: List<String>,
     val safeNextSteps: List<String>,
+    val preventionRecommendations: List<String> = emptyList(),
     val whenToContactExpert: String,
+    val remoteReportId: String = "",
+    val isPlaceholder: Boolean = true
+)
+
+data class LivestockHealthAnalysisResult(
+    val species: String,
+    val animalOrGroupLabel: String,
+    val urgencyCategory: String, // Routine observation | Arrange professional assessment | Urgent veterinary attention
+    val possibleExplanations: List<String>,
+    val educationalGuidance: String,
+    val followUpQuestions: List<String>,
+    val vetDisclaimer: String,
+    val remoteReportId: String = "",
     val isPlaceholder: Boolean = true
 )
 
@@ -63,8 +80,29 @@ interface AiRepository {
         imageBase64: String? = null,
         symptomStarted: String = "",
         wateringInfo: String = "",
-        recentActivities: String = ""
+        recentActivities: String = "",
+        growthStage: String = "Vegetative",
+        farmLocation: String = "",
+        growingConditions: String = "",
+        mimeType: String = "image/jpeg",
+        imageObjectKey: String = ""
     ): DiseaseAnalysisResult
+
+    suspend fun analyzeLivestockHealth(
+        species: String,
+        animalOrGroupLabel: String,
+        appetiteChanges: String,
+        activityChanges: String,
+        visibleAbnormalities: String,
+        productionChanges: String,
+        respiratoryOrDigestive: String,
+        behaviorChanges: String,
+        otherSymptoms: String,
+        profile: FarmerProfile,
+        imageBase64: String? = null,
+        mimeType: String = "image/jpeg",
+        imageObjectKey: String = ""
+    ): LivestockHealthAnalysisResult
 }
 
 class HybridNeonAiRepository(
@@ -212,19 +250,32 @@ class HybridNeonAiRepository(
         imageBase64: String?,
         symptomStarted: String,
         wateringInfo: String,
-        recentActivities: String
+        recentActivities: String,
+        growthStage: String,
+        farmLocation: String,
+        growingConditions: String,
+        mimeType: String,
+        imageObjectKey: String
     ): DiseaseAnalysisResult {
+        val locationLabel = farmLocation.ifBlank { "${profile.region}, ${profile.country}" }
+        val conditionsLabel = growingConditions.ifBlank {
+            "Soil: ${profile.soilType} • Water: ${profile.waterAvailability} • System: ${profile.farmingSystem}"
+        }
         if (NeonConfig.isConfigured()) {
             val body = JSONObject().apply {
                 put("cropName", cropName)
+                put("growthStage", growthStage)
+                put("farmLocation", locationLabel)
+                put("growingConditions", conditionsLabel)
                 put("symptomNotes", symptomNotes)
                 put("symptomStarted", symptomStarted)
                 put("wateringInfo", wateringInfo)
                 put("recentActivities", recentActivities)
                 put("language", profile.language.code)
+                if (imageObjectKey.isNotBlank()) put("imageObjectKey", imageObjectKey)
                 if (!imageBase64.isNullOrBlank()) {
                     put("imageBase64", imageBase64)
-                    put("mimeType", "image/jpeg")
+                    put("mimeType", mimeType)
                 }
             }
             val remote = neon.invokeAiFunction(
@@ -237,23 +288,29 @@ class HybridNeonAiRepository(
                 return DiseaseAnalysisResult(
                     cropIdentification = json.optString("cropIdentification", cropName.ifBlank { "Crop sample" }),
                     possibleIssue = json.optString("possibleIssue", "Visual Plant Inspection"),
-                    confidenceLabel = json.optString("confidenceLabel", "Gemini AI Assessment (Not a Lab Diagnosis)"),
+                    confidenceLabel = json.optString("confidenceLabel", "AI Preliminary Assessment (Not a Confirmed Diagnosis)"),
                     uncertaintyLevel = json.optString("uncertaintyLevel", "Moderate Uncertainty — Confirm Locally"),
                     visibleSymptoms = json.optString("visibleSymptoms", symptomNotes),
                     alternativeExplanations = json.optJSONArray("alternativeExplanations")?.toStringList().orEmpty(),
+                    nutrientDeficiencies = json.optJSONArray("nutrientDeficiencies")?.toStringList().orEmpty(),
+                    environmentalStresses = json.optJSONArray("environmentalStresses")?.toStringList().orEmpty(),
                     clarifyingQuestions = json.optJSONArray("clarifyingQuestions")?.toStringList().orEmpty(),
                     safeNextSteps = json.optJSONArray("safeNextSteps")?.toStringList().orEmpty(),
+                    preventionRecommendations = json.optJSONArray("preventionRecommendations")?.toStringList().orEmpty(),
                     whenToContactExpert = json.optString("whenToContactExpert", "Consult a local extension officer."),
+                    remoteReportId = json.optString("reportId", ""),
                     isPlaceholder = false
                 )
             }
         }
 
-        delay(300)
+        delay(250)
         val notes = symptomNotes.lowercase()
         val isSw = profile.language == AppLanguage.SWAHILI
         val cropLabel = cropName.ifBlank { if (isSw) "Mmea wako" else "Unspecified Crop" }
         val contextSummary = listOfNotNull(
+            growthStage.takeIf { it.isNotBlank() }?.let { "Stage: $it" },
+            locationLabel.takeIf { it.isNotBlank() }?.let { "Location: $it" },
             symptomStarted.takeIf { it.isNotBlank() }?.let { "Started: $it" },
             wateringInfo.takeIf { it.isNotBlank() }?.let { "Watering: $it" },
             recentActivities.takeIf { it.isNotBlank() }?.let { "Recent work: $it" }
@@ -263,14 +320,21 @@ class HybridNeonAiRepository(
             "yellow" in notes || "njano" in notes -> DiseaseAnalysisResult(
                 cropIdentification = cropLabel,
                 possibleIssue = if (isSw) "Uwezekano wa Upungufu wa Virutubisho au Msongo wa Maji" else "Possible Nutrient Deficiency or Root Moisture Stress",
-                confidenceLabel = if (isSw) "Mfano wa Ukaguzi wa Awali (Si Uthibitisho wa Maabara)" else "Sample Preliminary Assessment (Not a Lab Diagnosis)",
+                confidenceLabel = if (isSw) "Mfano wa Ukaguzi wa Awali (Si Uthibitisho wa Maabara)" else "Sample Preliminary Assessment (Not a Confirmed Diagnosis)",
                 uncertaintyLevel = if (isSw) "Kutokuwa na Uhakika wa Juu — Picha pekee haitoshi" else "High Uncertainty — Visual clues require root & soil check",
                 visibleSymptoms = (if (isSw) "Majani kubadilika kuwa njano (chlorosis)." else "Leaf yellowing (chlorosis).") +
                     if (contextSummary.isNotBlank()) " Context: $contextSummary" else "",
                 alternativeExplanations = listOf(
-                    "Nitrogen or magnesium deficiency in leached topsoil",
-                    "Excess soil water / root rot reducing oxygen uptake",
-                    "Sap-sucking pests (aphids/whiteflies) transmitting viral stress"
+                    "Sap-sucking pests (aphids/whiteflies) transmitting viral stress",
+                    "Root-zone vascular infection or nematode root galling"
+                ),
+                nutrientDeficiencies = listOf(
+                    "Nitrogen deficiency (uniform yellowing starting on older lower leaves)",
+                    "Magnesium or iron chlorosis (interveinal yellowing)"
+                ),
+                environmentalStresses = listOf(
+                    "Excess soil moisture / waterlogging suffocating fine roots",
+                    "Cold soil temperature or soil acidity locking up nutrient uptake"
                 ),
                 clarifyingQuestions = listOf(
                     "Did yellowing start on older bottom leaves or new top shoots?",
@@ -282,6 +346,10 @@ class HybridNeonAiRepository(
                     "Check leaf undersides for aphids or whiteflies.",
                     "Collect a soil sample if yellowing spreads uniformly across blocks."
                 ),
+                preventionRecommendations = listOf(
+                    "Incorporate well-decomposed compost to improve nutrient holding capacity.",
+                    "Test soil pH every 2–3 seasons and rotate cereals with legumes."
+                ),
                 whenToContactExpert = "Refer to an agricultural extension officer in ${profile.region} before buying fertilizers or sprays.",
                 isPlaceholder = true
             )
@@ -289,14 +357,20 @@ class HybridNeonAiRepository(
             "spot" in notes || "blight" in notes || "doa" in notes || "ukungu" in notes -> DiseaseAnalysisResult(
                 cropIdentification = cropLabel,
                 possibleIssue = if (isSw) "Uwezekano wa Madoa ya Majani / Ukungu (Blight)" else "Possible Fungal or Bacterial Leaf Spot / Blight",
-                confidenceLabel = if (isSw) "Mfano wa Ukaguzi wa Awali (Si Uthibitisho wa Maabara)" else "Sample Preliminary Assessment (Not a Lab Diagnosis)",
+                confidenceLabel = if (isSw) "Mfano wa Ukaguzi wa Awali (Si Uthibitisho wa Maabara)" else "Sample Preliminary Assessment (Not a Confirmed Diagnosis)",
                 uncertaintyLevel = if (isSw) "Kutokuwa na Uhakika wa Wastani — Uthibitisho wa Maabara Unahitajika" else "Moderate Uncertainty — Fungal vs. bacterial causes look similar",
                 visibleSymptoms = (if (isSw) "Madoa ya kahawia au meusi kwenye majani." else "Necrotic brown/dark lesions on foliage.") +
                     if (contextSummary.isNotBlank()) " Context: $contextSummary" else "",
                 alternativeExplanations = listOf(
                     "Early or Late Blight triggered by prolonged leaf wetness",
-                    "Bacterial speck/spot spread by rain splash or contaminated tools",
-                    "Foliar burn from midday spraying or fertilizer contact"
+                    "Bacterial speck/spot spread by rain splash or contaminated tools"
+                ),
+                nutrientDeficiencies = listOf(
+                    "Severe potassium deficiency (can mimic brown marginal leaf scorch)"
+                ),
+                environmentalStresses = listOf(
+                    "Extended overnight leaf wetness, fog, or late-evening overhead watering",
+                    "Foliar burn from midday sun/spray contact"
                 ),
                 clarifyingQuestions = listOf(
                     "Are the spots dry with concentric rings or water-soaked?",
@@ -307,6 +381,10 @@ class HybridNeonAiRepository(
                     "Switch to morning base/drip watering so leaves stay dry.",
                     "Prune and safely dispose of severely damaged lower leaves.",
                     "Sanitize pruning tools and avoid working in wet foliage."
+                ),
+                preventionRecommendations = listOf(
+                    "Widen plant spacing for canopy airflow and rotate crop families for 2–3 seasons.",
+                    "Mulch beds to prevent soil splash onto lower leaves."
                 ),
                 whenToContactExpert = "If lesions expand rapidly across plants within 48 hours, submit a referral to a certified agronomist.",
                 isPlaceholder = true
@@ -320,9 +398,14 @@ class HybridNeonAiRepository(
                 visibleSymptoms = (symptomNotes.ifBlank { "Photo attached without detailed symptom notes." }) +
                     if (contextSummary.isNotBlank()) " | $contextSummary" else "",
                 alternativeExplanations = listOf(
-                    "Abiotic environmental stress (heat, frost, wind, moisture swing)",
                     "Early pest feeding on leaf undersides or stem collars",
-                    "Soil nutrient imbalance or root-zone pathogen"
+                    "Soil-borne root pathogen or damping-off"
+                ),
+                nutrientDeficiencies = listOf(
+                    "Early macronutrient or micronutrient imbalance pending soil test"
+                ),
+                environmentalStresses = listOf(
+                    "Heat, cold/frost, wind, or sudden soil moisture swings"
                 ),
                 clarifyingQuestions = listOf(
                     "How many plants in the plot show this symptom (isolated vs. widespread)?",
@@ -334,10 +417,131 @@ class HybridNeonAiRepository(
                     "Avoid unverified chemical mixtures.",
                     "Use the Expert Referral button below to prepare a field report."
                 ),
+                preventionRecommendations = listOf(
+                    "Start each season with certified disease-free seed or seedlings.",
+                    "Maintain clean field borders and sanitize farm tools between plots."
+                ),
                 whenToContactExpert = "Contact your county agricultural extension officer in ${profile.region} for lab or field verification.",
                 isPlaceholder = true
             )
         }
+    }
+
+    override suspend fun analyzeLivestockHealth(
+        species: String,
+        animalOrGroupLabel: String,
+        appetiteChanges: String,
+        activityChanges: String,
+        visibleAbnormalities: String,
+        productionChanges: String,
+        respiratoryOrDigestive: String,
+        behaviorChanges: String,
+        otherSymptoms: String,
+        profile: FarmerProfile,
+        imageBase64: String?,
+        mimeType: String,
+        imageObjectKey: String
+    ): LivestockHealthAnalysisResult {
+        val combinedObservations = listOf(
+            appetiteChanges,
+            activityChanges,
+            visibleAbnormalities,
+            productionChanges,
+            respiratoryOrDigestive,
+            behaviorChanges,
+            otherSymptoms
+        ).filter { it.isNotBlank() }.joinToString(" | ")
+
+        if (NeonConfig.isConfigured()) {
+            val body = JSONObject().apply {
+                put("species", species)
+                put("animalOrGroupLabel", animalOrGroupLabel)
+                put("appetiteChanges", appetiteChanges)
+                put("activityChanges", activityChanges)
+                put("visibleAbnormalities", visibleAbnormalities)
+                put("productionChanges", productionChanges)
+                put("respiratoryOrDigestive", respiratoryOrDigestive)
+                put("behaviorChanges", behaviorChanges)
+                put("otherSymptoms", otherSymptoms)
+                put("farmLocation", "${profile.region}, ${profile.country}")
+                put("language", profile.language.code)
+                if (imageObjectKey.isNotBlank()) put("imageObjectKey", imageObjectKey)
+                if (!imageBase64.isNullOrBlank()) {
+                    put("imageBase64", imageBase64)
+                    put("mimeType", mimeType)
+                }
+            }
+            val remote = neon.invokeAiFunction(
+                path = "api/livestock-health",
+                body = body,
+                sessionToken = profile.neonSessionToken
+            )
+            if (remote.isSuccess) {
+                val json = remote.getOrThrow()
+                return LivestockHealthAnalysisResult(
+                    species = json.optString("species", species),
+                    animalOrGroupLabel = json.optString("animalOrGroupLabel", animalOrGroupLabel),
+                    urgencyCategory = json.optString(
+                        "urgencyCategory",
+                        HealthKnowledgeCatalog.evaluateLivestockUrgency(combinedObservations)
+                    ),
+                    possibleExplanations = json.optJSONArray("possibleExplanations")?.toStringList().orEmpty(),
+                    educationalGuidance = json.optString("educationalGuidance", ""),
+                    followUpQuestions = json.optJSONArray("followUpQuestions")?.toStringList().orEmpty(),
+                    vetDisclaimer = json.optString(
+                        "vetDisclaimer",
+                        "AI cannot confirm animal diseases or replace a qualified veterinarian."
+                    ),
+                    remoteReportId = json.optString("reportId", ""),
+                    isPlaceholder = false
+                )
+            }
+        }
+
+        delay(250)
+        val urgency = HealthKnowledgeCatalog.evaluateLivestockUrgency(combinedObservations)
+        val isSw = profile.language == AppLanguage.SWAHILI
+        val safeDisclaimer = if (isSw) {
+            "Onyo la Mifugo: AI haiwezi kuthibitisha ugonjwa wa mnyama au kuchukua nafasi ya daktari wa mifugo. Hakuna dawa au kipimo kinachoandikwa."
+        } else {
+            "Veterinary Advisory: AI cannot confirm animal diseases or replace a qualified veterinarian. No medication names or drug dosages are prescribed."
+        }
+
+        val guidance = when (urgency) {
+            "Urgent veterinary attention" -> if (isSw) {
+                "Tenga mnyama aliyeathirika mbali na kundi mara moja ikiwa ni salama, mpe kivuli na maji safi, usimpe dawa za kubahatisha, na piga simu kwa daktari wa mifugo mara moja."
+            } else {
+                "Isolate affected stock safely from healthy animals, provide shade and clean water, do NOT force-feed or guess drug dosages, and contact a qualified veterinarian immediately."
+            }
+            "Arrange professional assessment" -> if (isSw) {
+                "Weka mnyama chini ya uangalizi wa karibu, rekodi ulaji wa chakula na maji kwa saa 12–24, kagua usafi wa banda, na panga daktari wa mifugo amkague."
+            } else {
+                "Place the animal or pen under close observation, log feed/water intake and droppings over 12–24 hours, keep bedding clean and dry, and arrange a veterinary assessment."
+            }
+            else -> if (isSw) {
+                "Endelea kufuatilia hamu ya kula, uzalishaji, na ratiba ya chanjo na usafi wa banda."
+            } else {
+                "Continue daily appetite, hydration, and production monitoring; maintain clean housing and keep vaccination records up to date."
+            }
+        }
+
+        return LivestockHealthAnalysisResult(
+            species = species,
+            animalOrGroupLabel = animalOrGroupLabel.ifBlank { species },
+            urgencyCategory = urgency,
+            possibleExplanations = listOf(
+                "Physical examination by a veterinarian is required to distinguish infectious, parasitic, metabolic, or feed-related causes.",
+                "Environmental heat, damp bedding, sudden feed changes, or dehydration can trigger overlapping signs."
+            ),
+            educationalGuidance = guidance,
+            followUpQuestions = listOf(
+                "How long have these signs been observed and are they worsening?",
+                "Are other animals in the same pen or neighboring farms showing similar signs?",
+                "Has there been any recent change in feed, water source, or weather?"
+            ),
+            vetDisclaimer = safeDisclaimer,
+            isPlaceholder = true
+        )
     }
 
     private fun buildFollowUps(language: AppLanguage): List<String> =

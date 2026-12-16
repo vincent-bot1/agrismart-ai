@@ -74,6 +74,8 @@ data class FarmerProfile(
     val notifEmail: Boolean = false,
     val notifPush: Boolean = true,
     val notifWeather: Boolean = true,
+    val academyRemindersEnabled: Boolean = true,
+    val academyNewCoursesEnabled: Boolean = true,
     val aiFarmContextConsent: Boolean = true,
     val neonUserId: String = "",
     val neonSessionToken: String = "",
@@ -112,6 +114,8 @@ class UserPreferencesRepository(private val context: Context) {
         val NOTIF_EMAIL = booleanPreferencesKey("notif_email")
         val NOTIF_PUSH = booleanPreferencesKey("notif_push")
         val NOTIF_WEATHER = booleanPreferencesKey("notif_weather")
+        val NOTIF_ACADEMY_REMINDERS = booleanPreferencesKey("notif_academy_reminders")
+        val NOTIF_ACADEMY_NEW_COURSES = booleanPreferencesKey("notif_academy_new_courses")
         val AI_CONSENT = booleanPreferencesKey("ai_consent")
         val NEON_UID = stringPreferencesKey("neon_uid")
         val NEON_SESSION = stringPreferencesKey("neon_session")
@@ -153,6 +157,8 @@ class UserPreferencesRepository(private val context: Context) {
             notifEmail = prefs[Keys.NOTIF_EMAIL] ?: false,
             notifPush = prefs[Keys.NOTIF_PUSH] ?: true,
             notifWeather = prefs[Keys.NOTIF_WEATHER] ?: true,
+            academyRemindersEnabled = prefs[Keys.NOTIF_ACADEMY_REMINDERS] ?: true,
+            academyNewCoursesEnabled = prefs[Keys.NOTIF_ACADEMY_NEW_COURSES] ?: true,
             aiFarmContextConsent = prefs[Keys.AI_CONSENT] ?: true,
             neonUserId = prefs[Keys.NEON_UID] ?: "",
             neonSessionToken = prefs[Keys.NEON_SESSION] ?: "",
@@ -233,6 +239,16 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.NOTIF_EMAIL] = email
             it[Keys.NOTIF_PUSH] = push
             it[Keys.NOTIF_WEATHER] = weather
+        }
+    }
+
+    suspend fun setAcademyNotificationPrefs(
+        reminders: Boolean,
+        newCourses: Boolean
+    ) {
+        context.dataStore.edit {
+            it[Keys.NOTIF_ACADEMY_REMINDERS] = reminders
+            it[Keys.NOTIF_ACADEMY_NEW_COURSES] = newCourses
         }
     }
 

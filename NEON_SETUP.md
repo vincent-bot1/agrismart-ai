@@ -21,7 +21,7 @@ Configure these in Vercel (**Project Settings → Environment Variables**) for `
 > **Security rule:** Never place `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `GEMINI_API_KEY`, `BETTER_AUTH_SECRET`, `NEON_AUTH_COOKIE_SECRET`, `CRON_SECRET`, or `AWS_SECRET_ACCESS_KEY` into the Android APK or root `/.env.example`.
 
 ## 2. Database Schema & Migrations
-Apply all three SQL migrations to `DATABASE_URL_UNPOOLED` (or push via Drizzle):
+Apply all four SQL migrations to `DATABASE_URL_UNPOOLED` (or push via Drizzle):
 
 ```bash
 cd neon-backend
@@ -29,6 +29,10 @@ npm install
 psql "$DATABASE_URL_UNPOOLED" -f migrations/001_agrismart_neon.sql
 psql "$DATABASE_URL_UNPOOLED" -f migrations/002_production_platform.sql
 psql "$DATABASE_URL_UNPOOLED" -f migrations/003_global_intelligence.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/004_plant_livestock_health.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/005_smart_farm_management.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/006_agrismart_marketplace.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/007_agrismart_learning_academy.sql
 # Or inspect/push schema with Drizzle Kit:
 npm run db:push
 ```
@@ -39,6 +43,8 @@ Verify TypeScript compilation and deploy to Vercel:
 npm run build
 vercel --prod
 ```
+
+> **Vercel GitHub Deployment Note:** If deploying directly from GitHub in the Vercel Dashboard, set **Project Settings → Build and Deployment → Root Directory** to `neon-backend`. Otherwise Vercel will build from the Android repository root `/` and return `404 NOT_FOUND` on all routes.
 
 ## 3. Backup, Recovery & Branching Strategy (Neon)
 - **Point-in-Time Recovery (PITR):** Neon continuously retains WAL history on the `production` branch. To inspect data before an accidental delete/update without touching production, create an instant copy-on-write recovery branch targeting a timestamp:

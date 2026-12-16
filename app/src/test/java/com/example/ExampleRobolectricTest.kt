@@ -180,17 +180,65 @@ class ExampleRobolectricTest {
         )
         assertEquals(1, db.cropRecommendationDao().observeAll().first().size)
 
-        db.diseaseReportDao().insert(
+        val diseaseId = db.diseaseReportDao().insert(
             DiseaseReportEntity(
                 cropName = "Tomatoes",
                 imageUriString = null,
                 possibleIssue = "Early Blight Risk",
                 confidenceLabel = "Preliminary Assessment",
                 visibleSymptoms = "Brown leaf spots",
-                nextSteps = "• Prune lower leaves"
+                nextSteps = "• Prune lower leaves",
+                growthStage = "Flowering"
             )
         )
         assertEquals(1, db.diseaseReportDao().observeAll().first().size)
+        db.diseaseReportDao().updateFollowUp(diseaseId, "resolved", "Lower leaves pruned")
+        assertEquals("resolved", db.diseaseReportDao().getById(diseaseId)?.status)
+
+        val kbId = db.healthKnowledgeDao().insert(
+            com.example.data.local.HealthKnowledgeEntity(
+                slug = "test-blight",
+                title = "Test Blight Entry",
+                category = "Fungal diseases",
+                affectedCrops = "Tomatoes",
+                visibleSymptoms = "Dark spots",
+                safeManagementGuidance = "Prune lower leaves",
+                verificationStatus = "pending_review"
+            )
+        )
+        db.healthKnowledgeDao().updateVerification(kbId, "approved", "2026-02-01")
+        assertEquals("approved", db.healthKnowledgeDao().observeAll().first().first().verificationStatus)
+
+        db.livestockAnimalDao().insert(
+            com.example.data.local.LivestockAnimalEntity(
+                tagOrName = "Friesian #7",
+                species = "Dairy Cows",
+                breed = "Friesian"
+            )
+        )
+        assertEquals(1, db.livestockAnimalDao().observeAll().first().size)
+
+        db.livestockHealthReportDao().insert(
+            com.example.data.local.LivestockHealthReportEntity(
+                species = "Dairy Cows",
+                animalOrGroupLabel = "Friesian #7",
+                possibleExplanations = "Requires physical vet check",
+                educationalGuidance = "Monitor hydration",
+                urgencyCategory = "Arrange professional assessment"
+            )
+        )
+        assertEquals(1, db.livestockHealthReportDao().observeAll().first().size)
+
+        val careId = db.livestockCareRecordDao().insert(
+            com.example.data.local.LivestockCareRecordEntity(
+                recordType = "vaccination",
+                species = "Dairy Cows",
+                animalOrGroupLabel = "Main Herd",
+                title = "FMD Booster"
+            )
+        )
+        db.livestockCareRecordDao().setCompleted(careId, true)
+        assertTrue(db.livestockCareRecordDao().observeAll().first().first().isCompleted)
 
         db.savedLessonDao().deleteById(lessonId)
         db.farmActivityDao().deleteById(actId)

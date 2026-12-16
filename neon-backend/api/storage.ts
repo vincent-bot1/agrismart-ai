@@ -21,7 +21,27 @@ const ALLOWED_MIME = new Set([
 ]);
 
 const ALLOWED_BUCKETS = new Set(['crop-photos', 'public-assets']);
+const ALLOWED_CATEGORIES = new Set([
+  'crop_photo',
+  'crop_health_photo',
+  'livestock_photo',
+  'livestock_health_photo',
+  'vault_document',
+  'expense_receipt',
+  'marketplace_listing_photo',
+  'supplier_product_photo',
+  'academy_media',
+  'academy_thumbnail',
+]);
 const MAX_FILE_BYTES = 8 * 1024 * 1024; // 8 MB strict cap
+
+function getMissingS3Vars(): string[] {
+  const missing: string[] = [];
+  if (!process.env.AWS_ENDPOINT_URL_S3) missing.push('AWS_ENDPOINT_URL_S3');
+  if (!process.env.AWS_ACCESS_KEY_ID) missing.push('AWS_ACCESS_KEY_ID');
+  if (!process.env.AWS_SECRET_ACCESS_KEY) missing.push('AWS_SECRET_ACCESS_KEY');
+  return missing;
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const auth = await resolveAuthContext(req);
@@ -36,31 +56,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const sql = getSql();
-  const s3 = getS3Client();
   const bucket = clampString(req.query.bucket || req.body?.bucket, 60, 'crop-photos');
   if (!ALLOWED_BUCKETS.has(bucket)) {
     return res.status(400).json({ error: 'Unsupported storage bucket.' });
   }
 
   if (req.method === 'POST') {
+    const missingS3 = getMissingS3Vars();
+    if (missingS3.length > 0) {
+      return res.status(503).json({
+        error: `Object storage is not configured. Missing environment variables: ${missingS3.join(', ')}`,
+        missingCredentials: missingS3,
+      });
+    }
+
     const body = (req.body || {}) as Record<string, unknown>;
     const fileName = clampString(body.fileName, 120, `upload-${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
     const contentType = clampString(body.contentType, 80, 'image/jpeg').toLowerCase();
     const sizeBytes = Math.round(toPositiveNumber(body.sizeBytes, 0, MAX_FILE_BYTES + 1));
-    const fileCategory = clampString(body.fileCategory, 40, 'crop_photo');
+    const rawCategory = clampString(body.fileCategory, 40, 'crop_health_photo');
+    const fileCategory = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : 'crop_health_photo';
 
     if (!ALLOWED_MIME.has(contentType)) {
-      return res.status(400).json({ error: `Unsupported file type: ${contentType}. Allowed: JPEG, PNG, WebP, PDF.` });
+      return res.status(400).json({
+        error: `Unsupported file type: ${contentType}. Allowed formats: JPEG, PNG, WebP, or PDF.`,
+      });
+    }
+    if (sizeBytes <= 0) {
+      return res.status(400).json({ error: 'Valid positive sizeBytes is required.' });
     }
     if (sizeBytes > MAX_FILE_BYTES) {
       return res.status(413).json({ error: 'File exceeds maximum 8 MB upload limit.' });
     }
 
+    const s3 = getS3Client();
     const key = `${auth.userId}/${fileCategory}/${Date.now()}-${fileName}`;
     const cmd = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
       ContentType: contentType,
+      ContentLength: sizeBytes,
     });
     const uploadUrl = await getSignedUrl(s3, cmd, { expiresIn: 300 });
 
@@ -79,7 +114,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       metadata: { bucket, contentType, sizeBytes, fileCategory },
     });
 
-    return res.status(200).json({ bucket, key, uploadUrl });
+    return res.status(200).json({ bucket, key, uploadUrl, expiresInSeconds: 300 });
   }
 
   if (req.method === 'GET') {
@@ -99,18 +134,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({
         files,
         usage: usageRows[0] || { total_bytes: 0, file_count: 0 },
+        storageConfigured: getMissingS3Vars().length === 0,
+        missingCredentials: getMissingS3Vars(),
+      });
+    }
+
+    const missingS3 = getMissingS3Vars();
+    if (missingS3.length > 0) {
+      return res.status(503).json({
+        error: `Object storage is not configured. Missing: ${missingS3.join(', ')}`,
       });
     }
 
     const key = clampString(req.query.key, 260);
     if (!key) return res.status(400).json({ error: 'Missing object key' });
-    // Enforce tenant isolation on private buckets
     if (bucket !== 'public-assets' && !key.startsWith(`${auth.userId}/`) && !hasRole(auth, ['administrator', 'agricultural_expert'])) {
       return res.status(403).json({ error: 'Forbidden: object belongs to another farmer.' });
     }
+    const s3 = getS3Client();
     const cmd = new GetObjectCommand({ Bucket: bucket, Key: key });
     const downloadUrl = await getSignedUrl(s3, cmd, { expiresIn: 3600 });
-    return res.status(200).json({ bucket, key, downloadUrl });
+    return res.status(200).json({ bucket, key, downloadUrl, expiresInSeconds: 3600 });
   }
 
   if (req.method === 'DELETE') {
@@ -119,7 +163,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!key.startsWith(`${auth.userId}/`) && !hasRole(auth, ['administrator'])) {
       return res.status(403).json({ error: 'Forbidden: cannot delete another user file.' });
     }
-    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).catch(() => undefined);
+    if (getMissingS3Vars().length === 0) {
+      const s3 = getS3Client();
+      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).catch(() => undefined);
+    }
     await sql`
       UPDATE stored_files SET deleted_at = NOW()
       WHERE object_key = ${key} AND (user_id = ${auth.userId} OR ${hasRole(auth, ['administrator'])})

@@ -166,11 +166,98 @@ interface DiseaseReportDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(report: DiseaseReportEntity): Long
 
+    @Query("UPDATE disease_reports SET status = :status, followUpNotes = :followUpNotes WHERE id = :id")
+    suspend fun updateFollowUp(id: Long, status: String, followUpNotes: String)
+
+    @Query("UPDATE disease_reports SET farmerClarificationAnswer = :answer WHERE id = :id")
+    suspend fun updateClarificationAnswer(id: Long, answer: String)
+
+    @Query("UPDATE disease_reports SET assessmentSource = :source, expertReviewNotes = :notes, status = :status WHERE id = :id")
+    suspend fun updateExpertReview(id: Long, source: String, notes: String, status: String)
+
     @Query("SELECT * FROM disease_reports WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): DiseaseReportEntity?
 
     @Query("DELETE FROM disease_reports WHERE id = :id")
     suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface HealthKnowledgeDao {
+    @Query("SELECT * FROM health_knowledge ORDER BY CASE WHEN verificationStatus = 'pending_review' THEN 0 ELSE 1 END, title ASC")
+    fun observeAll(): Flow<List<HealthKnowledgeEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: HealthKnowledgeEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entries: List<HealthKnowledgeEntity>)
+
+    @Query("UPDATE health_knowledge SET verificationStatus = :status, lastReviewedDate = :reviewedDate WHERE id = :id")
+    suspend fun updateVerification(id: Long, status: String, reviewedDate: String)
+
+    @Query("SELECT COUNT(*) FROM health_knowledge")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM health_knowledge WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface LivestockAnimalDao {
+    @Query("SELECT * FROM livestock_animals ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<LivestockAnimalEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(animal: LivestockAnimalEntity): Long
+
+    @Query("UPDATE livestock_animals SET healthStatus = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String)
+
+    @Query("DELETE FROM livestock_animals WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface LivestockHealthReportDao {
+    @Query("SELECT * FROM livestock_health_reports ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<LivestockHealthReportEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(report: LivestockHealthReportEntity): Long
+
+    @Query("UPDATE livestock_health_reports SET status = :status, followUpNotes = :followUpNotes WHERE id = :id")
+    suspend fun updateFollowUp(id: Long, status: String, followUpNotes: String)
+
+    @Query("UPDATE livestock_health_reports SET assessmentSource = :source, expertReviewNotes = :notes, status = :status WHERE id = :id")
+    suspend fun updateExpertReview(id: Long, source: String, notes: String, status: String)
+
+    @Query("DELETE FROM livestock_health_reports WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface LivestockCareRecordDao {
+    @Query("SELECT * FROM livestock_care_records ORDER BY isCompleted ASC, COALESCE(dueDateMillis, createdAtMillis) ASC")
+    fun observeAll(): Flow<List<LivestockCareRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(record: LivestockCareRecordEntity): Long
+
+    @Query("UPDATE livestock_care_records SET isCompleted = :completed WHERE id = :id")
+    suspend fun setCompleted(id: Long, completed: Boolean)
+
+    @Query("DELETE FROM livestock_care_records WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface HealthAssessmentFeedbackDao {
+    @Query("SELECT * FROM health_assessment_feedback ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<HealthAssessmentFeedbackEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(feedback: HealthAssessmentFeedbackEntity): Long
 }
 
 @Dao
@@ -301,4 +388,306 @@ interface StoredFileDao {
     @Query("DELETE FROM stored_files WHERE objectKey = :objectKey")
     suspend fun deleteByObjectKey(objectKey: String)
 }
+
+@Dao
+interface FarmPlotDao {
+    @Query("SELECT * FROM farm_plots ORDER BY layoutRow ASC, layoutCol ASC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<FarmPlotEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(plot: FarmPlotEntity): Long
+
+    @Update
+    suspend fun update(plot: FarmPlotEntity)
+
+    @Query("DELETE FROM farm_plots WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface IrrigationLogDao {
+    @Query("SELECT * FROM irrigation_logs ORDER BY loggedAtMillis DESC")
+    fun observeAll(): Flow<List<IrrigationLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: IrrigationLogEntity): Long
+
+    @Query("DELETE FROM irrigation_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SoilTestDao {
+    @Query("SELECT * FROM soil_tests ORDER BY testDateMillis DESC")
+    fun observeAll(): Flow<List<SoilTestEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(test: SoilTestEntity): Long
+
+    @Query("DELETE FROM soil_tests WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface FarmIncomeSaleDao {
+    @Query("SELECT * FROM farm_income_sales ORDER BY saleDateMillis DESC")
+    fun observeAll(): Flow<List<FarmIncomeSaleEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(sale: FarmIncomeSaleEntity): Long
+
+    @Query("DELETE FROM farm_income_sales WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface CropHarvestDao {
+    @Query("SELECT * FROM crop_harvests ORDER BY harvestDateMillis DESC")
+    fun observeAll(): Flow<List<CropHarvestEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(harvest: CropHarvestEntity): Long
+
+    @Query("DELETE FROM crop_harvests WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface FarmAssetDao {
+    @Query("SELECT * FROM farm_assets ORDER BY COALESCE(nextMaintenanceMillis, createdAtMillis) ASC")
+    fun observeAll(): Flow<List<FarmAssetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(asset: FarmAssetEntity): Long
+
+    @Update
+    suspend fun update(asset: FarmAssetEntity)
+
+    @Query("DELETE FROM farm_assets WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface AssetMaintenanceDao {
+    @Query("SELECT * FROM asset_maintenance_logs ORDER BY serviceDateMillis DESC")
+    fun observeAll(): Flow<List<AssetMaintenanceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: AssetMaintenanceEntity): Long
+
+    @Query("DELETE FROM asset_maintenance_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface MarketplaceProfileDao {
+    @Query("SELECT * FROM marketplace_profiles LIMIT 1")
+    fun observeProfile(): Flow<MarketplaceProfileEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: MarketplaceProfileEntity)
+}
+
+@Dao
+interface MarketplaceListingDao {
+    @Query("SELECT * FROM marketplace_listings ORDER BY isFeatured DESC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<MarketplaceListingEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(listing: MarketplaceListingEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(listings: List<MarketplaceListingEntity>)
+
+    @Update
+    suspend fun update(listing: MarketplaceListingEntity)
+
+    @Query("DELETE FROM marketplace_listings WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM marketplace_listings WHERE isMine = 0 AND remoteId != ''")
+    suspend fun clearRemoteFeed()
+
+    @Query("SELECT * FROM marketplace_listings WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: String): MarketplaceListingEntity?
+}
+
+@Dao
+interface BuyerRequirementDao {
+    @Query("SELECT * FROM buyer_requirements ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<BuyerRequirementEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(requirement: BuyerRequirementEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(requirements: List<BuyerRequirementEntity>)
+
+    @Query("DELETE FROM buyer_requirements WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM buyer_requirements WHERE isMine = 0 AND remoteId != ''")
+    suspend fun clearRemoteFeed()
+
+    @Query("SELECT * FROM buyer_requirements WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: String): BuyerRequirementEntity?
+}
+
+@Dao
+interface SupplierProfileDao {
+    @Query("SELECT * FROM supplier_profiles ORDER BY CASE WHEN verificationStatus = 'Verified' THEN 0 ELSE 1 END, createdAtMillis DESC")
+    fun observeAll(): Flow<List<SupplierProfileEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(supplier: SupplierProfileEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(suppliers: List<SupplierProfileEntity>)
+
+    @Query("DELETE FROM supplier_profiles WHERE isMine = 0 AND remoteId != ''")
+    suspend fun clearRemoteFeed()
+
+    @Query("SELECT * FROM supplier_profiles WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: String): SupplierProfileEntity?
+}
+
+@Dao
+interface MarketplaceInquiryDao {
+    @Query("SELECT * FROM marketplace_inquiries ORDER BY updatedAtMillis DESC")
+    fun observeAll(): Flow<List<MarketplaceInquiryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(inquiry: MarketplaceInquiryEntity): Long
+
+    @Update
+    suspend fun update(inquiry: MarketplaceInquiryEntity)
+
+    @Query("SELECT * FROM marketplace_inquiries WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: String): MarketplaceInquiryEntity?
+}
+
+@Dao
+interface MarketplaceOrderDao {
+    @Query("SELECT * FROM marketplace_orders ORDER BY transactionDateMillis DESC")
+    fun observeAll(): Flow<List<MarketplaceOrderEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(order: MarketplaceOrderEntity): Long
+
+    @Update
+    suspend fun update(order: MarketplaceOrderEntity)
+
+    @Query("SELECT * FROM marketplace_orders WHERE remoteId = :remoteId LIMIT 1")
+    suspend fun getByRemoteId(remoteId: String): MarketplaceOrderEntity?
+}
+
+@Dao
+interface MarketplaceFavoriteDao {
+    @Query("SELECT * FROM marketplace_favorites ORDER BY savedAtMillis DESC")
+    fun observeAll(): Flow<List<MarketplaceFavoriteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(favorite: MarketplaceFavoriteEntity)
+
+    @Query("DELETE FROM marketplace_favorites WHERE compositeKey = :compositeKey")
+    suspend fun deleteByKey(compositeKey: String)
+
+    @Query("SELECT * FROM marketplace_favorites WHERE compositeKey = :compositeKey LIMIT 1")
+    suspend fun getByKey(compositeKey: String): MarketplaceFavoriteEntity?
+}
+
+@Dao
+interface AcademyCourseRecordDao {
+    @Query("SELECT * FROM academy_courses ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<AcademyCourseRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(course: AcademyCourseRecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(courses: List<AcademyCourseRecordEntity>)
+
+    @Query("UPDATE academy_courses SET publicationStatus = :status WHERE courseId = :courseId")
+    suspend fun updateStatus(courseId: String, status: String)
+
+    @Query("DELETE FROM academy_courses WHERE courseId = :courseId")
+    suspend fun deleteById(courseId: String)
+}
+
+@Dao
+interface AcademyEnrollmentDao {
+    @Query("SELECT * FROM academy_enrollments ORDER BY lastActivityMillis DESC")
+    fun observeAll(): Flow<List<AcademyEnrollmentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(enrollment: AcademyEnrollmentEntity)
+
+    @Query("SELECT * FROM academy_enrollments WHERE courseId = :courseId LIMIT 1")
+    suspend fun getByCourseId(courseId: String): AcademyEnrollmentEntity?
+}
+
+@Dao
+interface AcademyLessonStateDao {
+    @Query("SELECT * FROM academy_lesson_states ORDER BY lastViewedMillis DESC")
+    fun observeAll(): Flow<List<AcademyLessonStateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(state: AcademyLessonStateEntity)
+
+    @Query("SELECT * FROM academy_lesson_states WHERE lessonId = :lessonId LIMIT 1")
+    suspend fun getByLessonId(lessonId: String): AcademyLessonStateEntity?
+}
+
+@Dao
+interface AcademyQuizAttemptDao {
+    @Query("SELECT * FROM academy_quiz_attempts ORDER BY attemptedAtMillis DESC")
+    fun observeAll(): Flow<List<AcademyQuizAttemptEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(attempt: AcademyQuizAttemptEntity): Long
+}
+
+@Dao
+interface AcademyCertificateDao {
+    @Query("SELECT * FROM academy_certificates ORDER BY issuedAtMillis DESC")
+    fun observeAll(): Flow<List<AcademyCertificateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(cert: AcademyCertificateEntity)
+
+    @Query("SELECT * FROM academy_certificates WHERE certificateRef = :ref LIMIT 1")
+    suspend fun getByRef(ref: String): AcademyCertificateEntity?
+
+    @Query("SELECT * FROM academy_certificates WHERE courseId = :courseId LIMIT 1")
+    suspend fun getByCourseId(courseId: String): AcademyCertificateEntity?
+
+    @Query("UPDATE academy_certificates SET status = :status WHERE certificateRef = :ref")
+    suspend fun updateStatus(ref: String, status: String)
+}
+
+@Dao
+interface AcademyLearningPathDao {
+    @Query("SELECT * FROM academy_learning_paths ORDER BY isCustom DESC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<AcademyLearningPathEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(path: AcademyLearningPathEntity)
+
+    @Query("DELETE FROM academy_learning_paths WHERE slug = :slug")
+    suspend fun deleteBySlug(slug: String)
+}
+
+@Dao
+interface AcademyDiscussionDao {
+    @Query("SELECT * FROM academy_discussions ORDER BY createdAtMillis DESC")
+    fun observeAll(): Flow<List<AcademyDiscussionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(discussion: AcademyDiscussionEntity): Long
+
+    @Update
+    suspend fun update(discussion: AcademyDiscussionEntity)
+}
+
+
 

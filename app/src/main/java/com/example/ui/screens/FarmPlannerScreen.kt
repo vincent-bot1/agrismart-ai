@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.catalog.FarmManagementCatalog
 import com.example.data.catalog.KnowledgeBaseCatalog
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmActivityEntity
@@ -127,17 +128,25 @@ fun FarmPlannerScreen(
     onUpdateLivestockHealth: (Long, String, Int) -> Unit = { _, _, _ -> },
     onDeleteLivestock: (Long) -> Unit = {},
     onAddActivity: (crop: String, title: String, category: String, daysFromNow: Int, reminder: Boolean) -> Unit,
+    onAddActivityExtended: (crop: String, title: String, category: String, scheduledDateMillis: Long, plotName: String, priority: String, assignedMember: String, seasonLabel: String, reminder: Boolean, notes: String) -> Unit = { c, t, cat, sched, _, _, _, _, rem, _ ->
+        val days = ((sched - System.currentTimeMillis()) / 86_400_000L).toInt().coerceAtLeast(0)
+        onAddActivity(c, t, cat, days, rem)
+    },
     onUpdateActivity: (FarmActivityEntity) -> Unit,
+    onUpdateActivityStatus: (FarmActivityEntity, String) -> Unit = { act, st -> onUpdateActivity(act.copy(status = st, isCompleted = st == "Completed")) },
     onToggleActivity: (Long, Boolean) -> Unit,
     onDeleteActivity: (Long) -> Unit,
     onAddFinancial: (type: String, category: String, title: String, amountKes: Double) -> Unit,
     onDeleteFinancial: (Long) -> Unit,
+    onOpenPlotsSoilIrrigation: () -> Unit = {},
+    onOpenFinanceAssets: () -> Unit = {},
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val s = AppStrings.get(language)
     val isSw = language == AppLanguage.SWAHILI
     var selectedTab by remember { mutableIntStateOf(0) }
+    var calendarWindow by remember { mutableStateOf("Seasonal") } // Daily | Weekly | Monthly | Seasonal
     var showAddDialog by remember { mutableStateOf(false) }
     var editingActivity by remember { mutableStateOf<FarmActivityEntity?>(null) }
     var notifGranted by remember { mutableStateOf(FarmReminderNotifier.hasNotificationPermission(context)) }
@@ -193,6 +202,26 @@ fun FarmPlannerScreen(
                     onClick = { selectedTab = 3 },
                     text = { Text(if (isSw) "Fedha" else "Ledger", maxLines = 1) }
                 )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenPlotsSoilIrrigation,
+                    modifier = Modifier.weight(1f).testTag("planner_open_plots_soil")
+                ) {
+                    Text("Plots, Soil & Water", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenFinanceAssets,
+                    modifier = Modifier.weight(1f).testTag("planner_open_finance_assets")
+                ) {
+                    Text("Finance & Assets", maxLines = 1)
+                }
             }
 
             LazyColumn(
@@ -273,6 +302,29 @@ fun FarmPlannerScreen(
                     }
 
                     2 -> {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Smart Planting Calendar & Task Views", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf("Daily", "Weekly", "Monthly", "Seasonal").forEach { win ->
+                                        FilterChip(
+                                            selected = calendarWindow == win,
+                                            onClick = { calendarWindow = win },
+                                            label = { Text(win) },
+                                            modifier = Modifier.testTag("calendar_view_${win.lowercase()}")
+                                        )
+                                    }
+                                }
+                                SafetyNoticeCard(
+                                    text = "Calendar windows adjust with your planting dates and local weather. General timelines are marked as estimates when region-specific sowing data is unavailable.",
+                                    isWarning = false
+                                )
+                            }
+                        }
+
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             item {
                                 Card(
@@ -297,45 +349,68 @@ fun FarmPlannerScreen(
                             }
                         }
 
-                        if (activities.isEmpty()) {
+                        val nowMs = System.currentTimeMillis()
+                        val filteredActivities = activities.filter { act ->
+                            val diffDays = ((act.scheduledDateMillis - nowMs) / 86_400_000L)
+                            when (calendarWindow) {
+                                "Daily" -> diffDays in -1L..1L
+                                "Weekly" -> diffDays in -2L..7L
+                                "Monthly" -> diffDays in -7L..31L
+                                else -> true
+                            }
+                        }
+
+                        if (filteredActivities.isEmpty()) {
                             item {
                                 EmptyPlannerCard(
-                                    if (isSw) "Bofya + kupanga kazi za kupanda, kumwagilia, mbolea, palizi, mifugo, au kuvuna."
-                                    else "Tap + to schedule planting, irrigation, fertilizer, weeding, scouting, harvest, or livestock reminders."
+                                    if (isSw) "Hakuna kazi katika kipindi hiki ($calendarWindow). Bofya + kupanga kazi."
+                                    else "No tasks scheduled in $calendarWindow view. Tap + to schedule planting, irrigation, labour assignment, or harvest tasks."
                                 )
                             }
                         }
 
-                        items(activities, key = { it.id }) { task ->
+                        items(filteredActivities, key = { it.id }) { task ->
                             Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = task.isCompleted,
-                                        onCheckedChange = { onToggleActivity(task.id, it) }
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(task.title, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            "${task.cropName} • ${task.category} • ${dateFmt.format(Date(task.scheduledDateMillis))}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = task.isCompleted || task.status == "Completed",
+                                            onCheckedChange = { onToggleActivity(task.id, it) }
                                         )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                "${task.cropName} (${task.plotName}) • ${task.category} • ${dateFmt.format(Date(task.scheduledDateMillis))}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (task.assignedMemberName.isNotBlank()) {
+                                                Text(
+                                                    "Assigned to: ${task.assignedMemberName}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                        TagPill(text = task.priority)
+                                        IconButton(onClick = { editingActivity = task }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit task")
+                                        }
+                                        IconButton(onClick = { onDeleteActivity(task.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete task")
+                                        }
                                     }
-                                    if (task.reminderEnabled && !task.isCompleted) {
-                                        Icon(
-                                            Icons.Default.NotificationsActive,
-                                            contentDescription = "Reminder scheduled",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    IconButton(onClick = { editingActivity = task }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit task")
-                                    }
-                                    IconButton(onClick = { onDeleteActivity(task.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete task")
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        FarmManagementCatalog.TASK_STATUSES.forEach { st ->
+                                            FilterChip(
+                                                selected = task.status == st || (st == "Completed" && task.isCompleted),
+                                                onClick = { onUpdateActivityStatus(task, st) },
+                                                label = { Text(st) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -434,13 +509,14 @@ fun FarmPlannerScreen(
                     showAddDialog = false
                 }
             )
-            2 -> AddActivityDialog(
+            2 -> AddExtendedActivityDialog(
                 onDismiss = { showAddDialog = false },
-                onSave = { crop, title, cat, days, rem ->
+                onSave = { crop, title, cat, days, plot, priority, member, season, rem, notes ->
                     if (rem && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
-                    onAddActivity(crop, title, cat, days, rem)
+                    val sched = System.currentTimeMillis() + days * 86_400_000L
+                    onAddActivityExtended(crop, title, cat, sched, plot, priority, member, season, rem, notes)
                     showAddDialog = false
                 }
             )
@@ -780,39 +856,78 @@ private fun AddCropDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddActivityDialog(
+private fun AddExtendedActivityDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, Int, Boolean) -> Unit
+    onSave: (String, String, String, Int, String, String, String, String, Boolean, String) -> Unit
 ) {
     var crop by remember { mutableStateOf("Tomatoes") }
     var title by remember { mutableStateOf("Drip irrigation & leaf scouting") }
     var category by remember { mutableStateOf("Irrigation") }
+    var plotName by remember { mutableStateOf("Block A") }
+    var priority by remember { mutableStateOf("Medium") }
+    var member by remember { mutableStateOf("") }
+    var season by remember { mutableStateOf("2026 Season A") }
     var daysText by remember { mutableStateOf("2") }
+    var notes by remember { mutableStateOf("") }
     var reminder by remember { mutableStateOf(true) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Schedule Farm Reminder") },
+        title = { Text("Schedule Calendar & Labour Task") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Task Title") }, singleLine = true)
-                OutlinedTextField(crop, { crop = it }, label = { Text("Crop / Livestock Enterprise") }, singleLine = true)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ACTIVITY_CATEGORIES.forEach { cat ->
-                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+            LazyColumn(modifier = Modifier.height(410.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { OutlinedTextField(title, { title = it }, label = { Text("Task Title") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(crop, { crop = it }, label = { Text("Crop / Enterprise") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(plotName, { plotName = it }, label = { Text("Plot / Field") }, singleLine = true, modifier = Modifier.weight(1f))
                     }
                 }
-                OutlinedTextField(
-                    daysText, { daysText = it }, label = { Text("In how many days?") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Device notification reminder", modifier = Modifier.weight(1f))
-                    Switch(checked = reminder, onCheckedChange = { reminder = it })
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ACTIVITY_CATEGORIES.forEach { cat ->
+                            FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+                        }
+                    }
+                }
+                item {
+                    Text("Priority", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FarmManagementCatalog.TASK_PRIORITIES.forEach { p ->
+                            FilterChip(selected = priority == p, onClick = { priority = p }, label = { Text(p) })
+                        }
+                    }
+                }
+                item {
+                    OutlinedTextField(
+                        member, { member = it },
+                        label = { Text("Assign to Farm Member (Optional)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            daysText, { daysText = it }, label = { Text("Due in days") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            season, { season = it }, label = { Text("Season") },
+                            singleLine = true, modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                item { OutlinedTextField(notes, { notes = it }, label = { Text("Notes (Optional)") }, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Device notification reminder", modifier = Modifier.weight(1f))
+                        Switch(checked = reminder, onCheckedChange = { reminder = it })
+                    }
                 }
                 if (errorText != null) {
-                    Text(errorText!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    item { Text(errorText!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         },
@@ -823,7 +938,18 @@ private fun AddActivityDialog(
                     when {
                         title.isBlank() -> errorText = "Task title is required."
                         d == null || d < 0 -> errorText = "Enter valid days (0 or more)."
-                        else -> onSave(crop.trim().ifBlank { "General Farm" }, title.trim(), category, d, reminder)
+                        else -> onSave(
+                            crop.trim().ifBlank { "General Farm" },
+                            title.trim(),
+                            category,
+                            d,
+                            plotName.trim().ifBlank { "Main Plot" },
+                            priority,
+                            member.trim(),
+                            season.trim(),
+                            reminder,
+                            notes.trim()
+                        )
                     }
                 }
             ) { Text("Schedule") }

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AgriSmart AI — Neon Backend API</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #1b2a1e; background: #f7faf7; }
+    .card { background: #fff; border: 1px solid #d7e5d9; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+    code { background: #eef4ef; padding: 2px 6px; border-radius: 4px; font-size: 0.92em; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.85em; font-weight: 600; background: #e3f3e6; color: #155724; }
+    .warn { background: #fff3cd; color: #664d03; }
+    a { color: #1f6f3b; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge" id="status-badge">Checking /api/health...</span>
+    <h1>AgriSmart AI — Neon &amp; Vercel Backend</h1>
+    <p>Serverless API backend powering the AgriSmart AI Android application (Neon PostgreSQL, Better Auth, Google Gemini, S3 Storage, and Vercel Cron).</p>
+    <p>Health endpoint: <a href="/api/health">/api/health</a> &bull; API directory: <a href="/api">/api</a></p>
+    <pre id="health-json" style="overflow:auto; background:#f2f6f3; padding:12px; border-radius:8px; font-size:12px;">Loading live status...</pre>
+  </div>
+  <div class="card">
+    <h2>Key API Routes</h2>
+    <ul>
+      <li><code>GET /api/health</code> — Database, Auth, Gemini AI, S3 &amp; Cron status</li>
+      <li><code>POST /api/auth</code> — User sign-up, login &amp; session context</li>
+      <li><code>POST /api/ai-assistant</code> — Gemini agronomy assistant</li>
+      <li><code>GET/POST /api/intelligence</code> — Global agronomic &amp; risk intelligence</li>
+      <li><code>GET/POST /api/health-centre</code> &amp; <code>/api/crop-image-analysis</code> — Plant Doctor &amp; Livestock Health</li>
+      <li><code>GET/POST /api/farm-management</code> — Plots, irrigation, soil tests, harvests &amp; finance</li>
+      <li><code>GET/POST /api/marketplace</code> &amp; <code>/api/marketplace-commerce</code> — AgriSmart Marketplace</li>
+      <li><code>GET/POST /api/academy</code>, <code>/api/academy-quiz-tutor</code>, <code>/api/academy-admin</code> — AgriSmart Learning Academy</li>
+    </ul>
+  </div>
+  <script>
+    fetch('/api/health')
+      .then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json() }))
+      .then((res) => {
+        const badge = document.getElementById('status-badge');
+        badge.textContent = res.ok ? 'Online • Postgres Connected (200)' : 'Degraded (' + res.status + ')';
+        if (!res.ok) badge.classList.add('warn');
+        document.getElementById('health-json').textContent = JSON.stringify(res.body, null, 2);
+      })
+      .catch((err) => {
+        const badge = document.getElementById('status-badge');
+        badge.textContent = 'Health Check Error';
+        badge.classList.add('warn');
+        document.getElementById('health-json').textContent = String(err);
+      });
+  </script>
+</body>
+</html>

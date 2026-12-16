@@ -319,6 +319,205 @@ async function runDailyTasks(periodKey: string) {
     if (ins.length > 0) vaccineAlerts++;
   }
 
+  // 2b. Livestock Care Reminders & Vaccination Records due within 7 days
+  const careReminders = await sql`
+    SELECT user_id, reminder_type, title, species, due_date
+    FROM livestock_care_reminders
+    WHERE is_completed = FALSE
+      AND due_date <= NOW() + INTERVAL '7 days'
+    LIMIT 200
+  `.catch(() => []);
+
+  for (const r of careReminders as Array<Record<string, unknown>>) {
+    const uid = String(r.user_id || '');
+    const title = String(r.title || 'Preventive Care');
+    const species = String(r.species || 'Livestock');
+    const dedupe = `daily:care:${periodKey}:${species}:${title}`.slice(0, 150);
+    const ins = await sql`
+      INSERT INTO notifications (user_id, category, title, message, dedupe_key, channel, delivery_status, sent_at)
+      VALUES (
+        ${uid},
+        'livestock_care',
+        ${`Preventive Care Due: ${species}`},
+        ${`${title} is due for ${species}. Review your Veterinary & Preventive Care log.`},
+        ${dedupe},
+        'in_app',
+        'sent',
+        NOW()
+      )
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id
+    `.catch(() => []);
+    if (ins.length > 0) vaccineAlerts++;
+  }
+
+  // 2b2. Scheduled irrigation & asset maintenance reminders
+  const dueIrrigations = await sql`
+    SELECT user_id, crop_name, plot_name, irrigation_method, scheduled_next_at
+    FROM irrigation_logs
+    WHERE scheduled_next_at IS NOT NULL
+      AND scheduled_next_at <= NOW() + INTERVAL '24 hours'
+    LIMIT 150
+  `.catch(() => []);
+
+  let irrigationReminders = 0;
+  for (const ir of dueIrrigations as Array<Record<string, unknown>>) {
+    const uid = String(ir.user_id || '');
+    const crop = String(ir.crop_name || 'Crop');
+    const plot = String(ir.plot_name || 'Plot');
+    const dedupe = `daily:irrigation:${periodKey}:${crop}:${plot}`.slice(0, 150);
+    const ins = await sql`
+      INSERT INTO notifications (user_id, category, title, message, dedupe_key, channel, delivery_status, sent_at)
+      VALUES (
+        ${uid},
+        'irrigation_reminder',
+        ${`Irrigation Due: ${crop} (${plot})`},
+        ${`Scheduled ${String(ir.irrigation_method || 'irrigation')} cycle due within 24 hours. Check topsoil moisture & recent rainfall first.`},
+        ${dedupe},
+        'in_app',
+        'sent',
+        NOW()
+      )
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id
+    `.catch(() => []);
+    if (ins.length > 0) irrigationReminders++;
+  }
+
+  const dueMaintenance = await sql`
+    SELECT user_id, asset_name, asset_category, next_maintenance_date
+    FROM farm_assets
+    WHERE next_maintenance_date IS NOT NULL
+      AND next_maintenance_date <= NOW() + INTERVAL '7 days'
+    LIMIT 150
+  `.catch(() => []);
+
+  let maintenanceReminders = 0;
+  for (const asst of dueMaintenance as Array<Record<string, unknown>>) {
+    const uid = String(asst.user_id || '');
+    const assetName = String(asst.asset_name || 'Equipment');
+    const dedupe = `daily:maint:${periodKey}:${assetName}`.slice(0, 150);
+    const ins = await sql`
+      INSERT INTO notifications (user_id, category, title, message, dedupe_key, channel, delivery_status, sent_at)
+      VALUES (
+        ${uid},
+        'asset_maintenance',
+        ${`Equipment Service Due: ${assetName}`},
+        ${`${assetName} (${String(asst.asset_category || 'Asset')}) has scheduled maintenance due within 7 days.`},
+        ${dedupe},
+        'in_app',
+        'sent',
+        NOW()
+      )
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id
+    `.catch(() => []);
+    if (ins.length > 0) maintenanceReminders++;
+  }
+
+  // 2b3. Marketplace listing expiration & buyer requirement reminders
+  const expiringListings = await sql`
+    SELECT id, seller_id, title
+    FROM marketplace_listings
+    WHERE availability_status IN ('Available', 'Low Stock')
+      AND expires_at <= NOW() + INTERVAL '72 hours'
+      AND expires_at >= NOW() - INTERVAL '24 hours'
+    LIMIT 100
+  `.catch(() => []);
+
+  let marketplaceReminders = 0;
+  for (const lst of expiringListings as Array<Record<string, unknown>>) {
+    const uid = String(lst.seller_id || '');
+    const lid = String(lst.id || '');
+    const dedupe = `daily:mkt_expire:${periodKey}:${lid}`.slice(0, 150);
+    const ins = await sql`
+      INSERT INTO notifications (user_id, category, title, message, dedupe_key, channel, delivery_status, sent_at)
+      VALUES (
+        ${uid},
+        'marketplace_listing',
+        ${`Listing Expiring Soon: ${String(lst.title || 'Produce')}`},
+        'Your marketplace listing expires within 72 hours. Renew or update stock if still available.',
+        ${dedupe},
+        'in_app',
+        'sent',
+        NOW()
+      )
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id
+    `.catch(() => []);
+    if (ins.length > 0) marketplaceReminders++;
+  }
+
+  const expiringReqs = await sql`
+    SELECT id, buyer_id, product_needed
+    FROM buyer_requirements
+    WHERE status = 'Open'
+      AND expires_at <= NOW() + INTERVAL '72 hours'
+    LIMIT 100
+  `.catch(() => []);
+
+  for (const br of expiringReqs as Array<Record<string, unknown>>) {
+    const uid = String(br.buyer_id || '');
+    const bid = String(br.id || '');
+    const dedupe = `daily:mkt_req:${periodKey}:${bid}`.slice(0, 150);
+    const ins = await sql`
+      INSERT INTO notifications (user_id, category, title, message, dedupe_key, channel, delivery_status, sent_at)
+      VALUES (
+        ${uid},
+        'marketplace_requirement',
+        ${`Buyer Request Expiring: ${String(br.product_needed || 'Produce')}`},
+        'Review incoming seller offers or mark your buyer requirement as fulfilled.',
+        ${dedupe},
+        'in_app',
+        'sent',
+        NOW()
+      )
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id
+    `.catch(() => []);
+    if (ins.length > 0) marketplaceReminders++;
+  }
+
+  // 2c. Pending expert reviews older than 24h -> notify admins/experts
+  const pendingReviewCountRows = await sql`
+    SELECT COUNT(*)::int AS cnt FROM agricultural_expert_reviews
+    WHERE status = 'pending' AND created_at <= NOW() - INTERVAL '24 hours'
+  `.catch(() => []);
+  const pendingReviewsCount = Number((pendingReviewCountRows[0] as Record<string, unknown>)?.cnt || 0);
+  if (pendingReviewsCount > 0) {
+    const reviewers = await sql`
+      SELECT user_id FROM users_rbac
+      WHERE role IN ('administrator', 'agricultural_expert', 'content_editor') AND account_status = 'active'
+      LIMIT 30
+    `.catch(() => []);
+    for (const rev of reviewers as Array<Record<string, unknown>>) {
+      const uid = String(rev.user_id || '');
+      const dedupe = `daily:pending_reviews:${periodKey}`;
+      await sql`
+        INSERT INTO notifications (user_id, category, title, message, dedupe_key, channel, delivery_status, sent_at)
+        VALUES (
+          ${uid},
+          'expert_review_queue',
+          'Pending Plant & Livestock Expert Reviews',
+          ${`${pendingReviewsCount} farmer health report(s) are awaiting specialist review in the Admin QC Queue.`},
+          ${dedupe},
+          'in_app',
+          'sent',
+          NOW()
+        )
+        ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      `.catch(() => undefined);
+    }
+  }
+
+  // 2d. Clean up expired soft-deleted or unlinked temporary upload records older than 30 days
+  const cleanedRows = await sql`
+    DELETE FROM stored_files
+    WHERE (deleted_at IS NOT NULL AND deleted_at < NOW() - INTERVAL '30 days')
+       OR (object_key LIKE '%/temp-%' AND created_at < NOW() - INTERVAL '7 days')
+    RETURNING id
+  `.catch(() => []);
+
   // 3. Daily seasonal scouting tip for active profiles
   const profiles = await sql`SELECT user_id, county, country, preferred_language FROM profiles LIMIT 200`;
   let tipsSent = 0;
@@ -354,9 +553,88 @@ async function runDailyTasks(periodKey: string) {
     if (ins.length > 0) tipsSent++;
   }
 
+  // 2c2. Learning Academy: incomplete course reminders, new course alerts & instructor review queue
+  let academyReminders = 0;
+  const staleEnrollments = await sql`
+    SELECT e.user_id, e.course_id, c.title, e.progress_pct
+    FROM academy_enrollments e
+    JOIN academy_courses c ON c.id = e.course_id
+    LEFT JOIN notification_preferences np ON np.user_id = e.user_id
+    WHERE e.status = 'active'
+      AND e.progress_pct < 100
+      AND e.last_activity_at <= NOW() - INTERVAL '48 hours'
+      AND COALESCE(np.academy_reminders_enabled, TRUE) = TRUE
+    LIMIT 100
+  `.catch(() => []);
+
+  for (const enr of staleEnrollments as Array<Record<string, unknown>>) {
+    const uid = String(enr.user_id || '');
+    const cid = String(enr.course_id || '');
+    const dedupe = `daily:acad_rem:${periodKey}:${cid}`.slice(0, 150);
+    const ins = await sql`
+      INSERT INTO academy_notifications (user_id, category, title, message, target_course_id, dedupe_key)
+      VALUES (
+        ${uid}, 'learning_reminder',
+        ${`Continue Course: ${String(enr.title || 'AgriSmart Course')}`},
+        ${`You are ${Number(enr.progress_pct || 0)}% complete. Resume your next lesson to keep your learning streak active.`},
+        ${cid}::uuid,
+        ${dedupe}
+      )
+      ON CONFLICT (user_id, dedupe_key) DO NOTHING
+      RETURNING id
+    `.catch(() => []);
+    if (ins.length > 0) academyReminders++;
+  }
+
+  const newCourses = await sql`
+    SELECT id, title FROM academy_courses
+    WHERE publication_status = 'Published' AND updated_at >= NOW() - INTERVAL '24 hours'
+    LIMIT 10
+  `.catch(() => []);
+  if (newCourses.length > 0) {
+    const optedLearners = await sql`
+      SELECT p.user_id FROM profiles p
+      LEFT JOIN notification_preferences np ON np.user_id = p.user_id
+      WHERE COALESCE(np.academy_new_courses_enabled, TRUE) = TRUE
+      LIMIT 150
+    `.catch(() => []);
+    for (const nc of newCourses as Array<Record<string, unknown>>) {
+      const cid = String(nc.id || '');
+      const title = String(nc.title || 'New Course');
+      for (const lrn of optedLearners as Array<Record<string, unknown>>) {
+        const uid = String(lrn.user_id || '');
+        const ins = await sql`
+          INSERT INTO academy_notifications (user_id, category, title, message, target_course_id, dedupe_key)
+          VALUES (
+            ${uid}, 'new_course',
+            ${`New Course Published: ${title}`},
+            'A new verified course is now open in AgriSmart Learning Academy.',
+            ${cid}::uuid,
+            ${`new_course:${cid}`}
+          )
+          ON CONFLICT (user_id, dedupe_key) DO NOTHING
+          RETURNING id
+        `.catch(() => []);
+        if (ins.length > 0) academyReminders++;
+      }
+    }
+  }
+
   const emailStats = await dispatchOptionalResendEmails(periodKey);
 
-  return { remindersCreated, overdueReminders, vaccineAlerts, tipsSent, ...emailStats };
+  return {
+    remindersCreated,
+    overdueReminders,
+    vaccineAlerts,
+    irrigationReminders,
+    maintenanceReminders,
+    marketplaceReminders,
+    academyReminders,
+    pendingReviewsCount,
+    cleanedUploads: cleanedRows.length,
+    tipsSent,
+    ...emailStats,
+  };
 }
 
 async function runWeeklyTasks(periodKey: string) {
@@ -365,7 +643,9 @@ async function runWeeklyTasks(periodKey: string) {
     SELECT p.user_id, p.county,
       (SELECT COUNT(*)::int FROM farm_crops c WHERE c.user_id = p.user_id AND c.status = 'Active') AS active_crops,
       (SELECT COUNT(*)::int FROM farm_activities a WHERE a.user_id = p.user_id AND a.is_completed = FALSE) AS open_tasks,
-      (SELECT COALESCE(SUM(head_count), 0)::int FROM farm_livestock l WHERE l.user_id = p.user_id) AS livestock_heads
+      (SELECT COALESCE(SUM(head_count), 0)::int FROM farm_livestock l WHERE l.user_id = p.user_id) AS livestock_heads,
+      (SELECT COUNT(*)::int FROM crop_health_reports ch WHERE ch.user_id = p.user_id AND ch.status = 'under_observation') AS open_crop_health,
+      (SELECT COUNT(*)::int FROM livestock_health_reports lh WHERE lh.user_id = p.user_id AND lh.status = 'under_observation') AS open_livestock_health
     FROM profiles p
     LIMIT 200
   `;
@@ -378,8 +658,8 @@ async function runWeeklyTasks(periodKey: string) {
       VALUES (
         ${uid},
         'weekly_summary',
-        'Weekly Farm Progress Summary',
-        ${`This week in ${String(f.county || 'your farm')}: ${Number(f.active_crops || 0)} active crop block(s), ${Number(f.livestock_heads || 0)} livestock head(s), and ${Number(f.open_tasks || 0)} open calendar task(s).`},
+        'Weekly Farm & Health Summary',
+        ${`This week in ${String(f.county || 'your farm')}: ${Number(f.active_crops || 0)} active crop block(s), ${Number(f.livestock_heads || 0)} livestock head(s), ${Number(f.open_tasks || 0)} open task(s), and ${Number(f.open_crop_health || 0) + Number(f.open_livestock_health || 0)} health report(s) under observation.`},
         ${dedupe},
         'in_app',
         'sent',
@@ -405,8 +685,9 @@ async function runMonthlyTasks(periodKey: string) {
   const sql = getSql();
   const rows = await sql`
     SELECT p.user_id,
-      COALESCE((SELECT SUM(amount) FROM farm_income i WHERE i.user_id = p.user_id AND i.created_at >= NOW() - INTERVAL '30 days'), 0) AS income_30d,
-      COALESCE((SELECT SUM(amount) FROM farm_expenses e WHERE e.user_id = p.user_id AND e.created_at >= NOW() - INTERVAL '30 days'), 0) AS expense_30d
+      COALESCE((SELECT SUM(amount) FROM farm_income i WHERE i.user_id = p.user_id AND i.created_at >= NOW() - INTERVAL '30 days'), 0)
+        + COALESCE((SELECT SUM(total_amount) FROM farm_income_sales s WHERE s.user_id = p.user_id AND s.sale_date >= NOW() - INTERVAL '30 days'), 0) AS income_30d,
+      COALESCE((SELECT SUM(amount) FROM farm_expenses e WHERE e.user_id = p.user_id AND COALESCE(e.expense_date, e.created_at) >= NOW() - INTERVAL '30 days'), 0) AS expense_30d
     FROM profiles p
     LIMIT 200
   `;

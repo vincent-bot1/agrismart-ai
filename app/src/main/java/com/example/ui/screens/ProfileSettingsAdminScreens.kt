@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.catalog.FarmManagementCatalog
+import com.example.data.catalog.LandUnit
 import com.example.data.local.AppLanguage
 import com.example.data.local.CurrencyOption
 import com.example.data.local.FarmLocationEntity
@@ -71,6 +73,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationSearching
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlin.math.roundToInt
@@ -142,6 +145,8 @@ fun MyFarmScreen(
         localUriString: String
     ) -> Unit = { _, _, _, _, _ -> },
     onDeleteVaultFile: (bucket: String, objectKey: String) -> Unit = { _, _ -> },
+    onOpenPlotsSoilIrrigation: () -> Unit = {},
+    onOpenFinanceAssets: () -> Unit = {},
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -149,12 +154,18 @@ fun MyFarmScreen(
     val s = AppStrings.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
 
+    var editingFarmId by remember { mutableStateOf<Long?>(null) }
     var fullName by remember(profile) { mutableStateOf(profile.fullName) }
     var farmName by remember(profile) { mutableStateOf(profile.farmName) }
     var country by remember(profile) { mutableStateOf(profile.country) }
     var region by remember(profile) { mutableStateOf(profile.region) }
     var townLocation by remember(profile) { mutableStateOf(profile.townLocation) }
+    var districtLocality by remember { mutableStateOf("") }
     var farmingSystem by remember(profile) { mutableStateOf(profile.farmingSystem) }
+    var terrain by remember { mutableStateOf("Gentle Slope") }
+    var irrigationMethod by remember { mutableStateOf("Rainfed") }
+    var landUnit by remember { mutableStateOf(LandUnit.ACRES) }
+    var farmDescription by remember { mutableStateOf("") }
     var selectedLat by remember(profile) { mutableStateOf(profile.latitude) }
     var selectedLon by remember(profile) { mutableStateOf(profile.longitude) }
     var selectedElev by remember(profile) { mutableStateOf(profile.elevationM) }
@@ -236,6 +247,51 @@ fun MyFarmScreen(
                         "Your farm profile persists locally and syncs with Neon Auth & Postgres (${NeonConfig.projectId}/${NeonConfig.branch}) when NEON_API_BASE_URL is configured."
                     }
                 )
+            }
+
+            // Multi-Farm Overview Dashboard
+            item {
+                val totalAcres = farmLocations.sumOf { it.sizeAcres }.takeIf { it > 0.0 } ?: profile.farmSizeAcres
+                val convertedTotal = landUnit.fromAcres(totalAcres)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Multi-Farm Overview Dashboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            TagPill(text = "${farmLocations.size.coerceAtLeast(1)} Farm(s)")
+                        }
+                        Text(
+                            "Total Managed Area: ${"%.2f".format(convertedTotal)} ${landUnit.label} (${"%.2f".format(totalAcres)} ac) • Active: ${profile.farmName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Main Crops: ${profile.cropsCultivated.joinToString().ifBlank { "None set" }} • Livestock: ${profile.livestockKept.joinToString().ifBlank { "None" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onOpenPlotsSoilIrrigation,
+                                modifier = Modifier.weight(1f).testTag("open_plots_soil_btn")
+                            ) {
+                                Text("Plots, Soil & Water", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenFinanceAssets,
+                                modifier = Modifier.weight(1f).testTag("open_finance_assets_btn")
+                            ) {
+                                Text("Finance & Assets", maxLines = 1)
+                            }
+                        }
+                    }
+                }
             }
 
             // Neon Cloud Account & RBAC Role Card
@@ -425,17 +481,41 @@ fun MyFarmScreen(
                                     if (farm.isPrimary) TagPill(text = "Active")
                                 }
                                 Text(
-                                    "${farm.townLocation.ifBlank { farm.region }}, ${farm.country} • ${farm.sizeAcres} acres • ${farm.farmingSystem}",
+                                    "${farm.townLocation.ifBlank { farm.region }}, ${farm.districtLocality.ifBlank { farm.county }}, ${farm.country} • ${"%.2f".format(LandUnit.fromLabel(farm.landUnit).fromAcres(farm.sizeAcres))} ${farm.landUnit} • ${farm.terrain}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
-                                    "Soil: ${farm.soilType} • Water: ${farm.waterAvailability}" +
+                                    "Soil: ${farm.soilType} • Irrigation: ${farm.irrigationMethod} • Water: ${farm.waterAvailability}" +
                                         (farm.elevationM?.let { " • Elev ${it.roundToInt()}m" } ?: ""),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (farm.description.isNotBlank()) {
+                                    Text(farm.description, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                             Row {
+                                IconButton(onClick = {
+                                    editingFarmId = farm.id
+                                    farmName = farm.farmName
+                                    country = farm.country
+                                    region = farm.region
+                                    townLocation = farm.townLocation
+                                    districtLocality = farm.districtLocality
+                                    landUnit = LandUnit.fromLabel(farm.landUnit)
+                                    acresText = "%.2f".format(landUnit.fromAcres(farm.sizeAcres))
+                                    terrain = farm.terrain
+                                    soilType = farm.soilType
+                                    waterAvail = farm.waterAvailability
+                                    farmingSystem = farm.farmingSystem
+                                    irrigationMethod = farm.irrigationMethod
+                                    farmDescription = farm.description
+                                    selectedLat = farm.latitude
+                                    selectedLon = farm.longitude
+                                    selectedElev = farm.elevationM
+                                }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit farm")
+                                }
                                 if (!farm.isPrimary) {
                                     OutlinedButton(onClick = { onSelectPrimaryFarm(farm) }) {
                                         Text("Use")
@@ -491,6 +571,10 @@ fun MyFarmScreen(
                         Icon(Icons.Default.LocationSearching, contentDescription = "Lookup coordinates & elevation")
                     }
                 }
+                    OutlinedTextField(
+                        districtLocality, { districtLocality = it }, label = { Text("District / Locality") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                 if (geoLookupResults.isNotEmpty()) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -518,16 +602,31 @@ fun MyFarmScreen(
                 }
                 if (selectedLat != null && selectedLon != null) {
                     Text(
-                        "Optional Coordinates: ${"%.3f".format(selectedLat)}, ${"%.3f".format(selectedLon)}" +
+                        "Optional Coordinates (Consented): ${"%.3f".format(selectedLat)}, ${"%.3f".format(selectedLon)}" +
                             (selectedElev?.let { " • Elevation ${it.roundToInt()} m" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                Text("Farm Size Unit", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LandUnit.entries.forEach { unit ->
+                        FilterChip(
+                            selected = landUnit == unit,
+                            onClick = {
+                                val currentAcres = landUnit.toAcres(acresText.toDoubleOrNull() ?: profile.farmSizeAcres)
+                                landUnit = unit
+                                acresText = "%.2f".format(unit.fromAcres(currentAcres))
+                            },
+                            label = { Text(unit.label) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        acresText, { acresText = it; formError = null }, label = { Text("Farm Size (Acres)") },
+                        acresText, { acresText = it; formError = null }, label = { Text("Farm Size (${landUnit.label})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
                     )
@@ -537,6 +636,11 @@ fun MyFarmScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    farmDescription, { farmDescription = it }, label = { Text("Farm Description & Notes (Optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             item {
@@ -563,6 +667,24 @@ fun MyFarmScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlobalFarmRegions.farmingSystems.forEach { sys ->
                         FilterChip(selected = farmingSystem == sys, onClick = { farmingSystem = sys }, label = { Text(sys) })
+                    }
+                }
+            }
+
+            item {
+                Text("Terrain / Topography", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FarmManagementCatalog.TERRAIN_OPTIONS.forEach { t ->
+                        FilterChip(selected = terrain == t, onClick = { terrain = t }, label = { Text(t) })
+                    }
+                }
+            }
+
+            item {
+                Text("Primary Irrigation Method", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FarmManagementCatalog.IRRIGATION_METHODS.forEach { im ->
+                        FilterChip(selected = irrigationMethod == im, onClick = { irrigationMethod = im }, label = { Text(im) })
                     }
                 }
             }
@@ -661,12 +783,13 @@ fun MyFarmScreen(
                 }
                 Button(
                     onClick = {
-                        val parsedAcres = acresText.toDoubleOrNull()
+                        val parsedRawSize = acresText.toDoubleOrNull()
+                        val parsedAcres = parsedRawSize?.let { landUnit.toAcres(it) }
                         val parsedBudget = budgetText.toDoubleOrNull()
                         if (fullName.isBlank()) {
                             formError = "Please enter your name."
                         } else if (parsedAcres == null || parsedAcres <= 0.0) {
-                            formError = "Enter a valid farm size greater than 0 acres."
+                            formError = "Enter a valid farm size greater than 0."
                         } else if (parsedBudget == null || parsedBudget < 0.0) {
                             formError = "Enter a valid non-negative farming budget."
                         } else {
@@ -702,30 +825,39 @@ fun MyFarmScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = {
-                        val parsedAcres = acresText.toDoubleOrNull()?.coerceAtLeast(0.1) ?: 2.0
+                        val parsedAcres = landUnit.toAcres((acresText.toDoubleOrNull() ?: 2.0).coerceAtLeast(0.05))
                         onAddFarmLocation(
                             FarmLocationEntity(
+                                id = editingFarmId ?: 0L,
                                 farmName = farmName.trim().ifBlank { "Farm Plot ${farmLocations.size + 1}" },
                                 country = country.trim().ifBlank { "Kenya" },
                                 region = region.trim().ifBlank { "Nakuru" },
                                 county = region.trim().ifBlank { "Nakuru" },
                                 townLocation = townLocation.trim(),
+                                districtLocality = districtLocality.trim(),
                                 latitude = selectedLat,
                                 longitude = selectedLon,
                                 elevationM = selectedElev,
                                 sizeAcres = parsedAcres,
+                                landUnit = landUnit.label,
+                                terrain = terrain,
                                 soilType = soilType,
                                 waterAvailability = waterAvail,
                                 farmingSystem = farmingSystem,
-                                isPrimary = farmLocations.isEmpty()
+                                irrigationMethod = irrigationMethod,
+                                mainCrops = cropsCultivated.joinToString(", "),
+                                livestockCategories = livestockKept.joinToString(", "),
+                                description = farmDescription.trim(),
+                                isPrimary = farmLocations.isEmpty() || farmLocations.any { it.id == editingFarmId && it.isPrimary }
                             )
                         )
+                        editingFarmId = null
                     },
                     modifier = Modifier.fillMaxWidth().testTag("add_farm_location_button")
                 ) {
                     Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Register Farm in Multi-Farm List")
+                    Text(if (editingFarmId != null) "Update Registered Farm" else "Register Farm in Multi-Farm List")
                 }
             }
         }

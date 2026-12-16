@@ -21,6 +21,11 @@ import kotlinx.coroutines.launch
         CropRecommendationRecordEntity::class,
         KnowledgeArticleEntity::class,
         DiseaseReportEntity::class,
+        HealthKnowledgeEntity::class,
+        LivestockAnimalEntity::class,
+        LivestockHealthReportEntity::class,
+        LivestockCareRecordEntity::class,
+        HealthAssessmentFeedbackEntity::class,
         AiMessageEntity::class,
         CommunityPostEntity::class,
         CommunityCommentEntity::class,
@@ -29,9 +34,30 @@ import kotlinx.coroutines.launch
         ExpertReferralEntity::class,
         FarmLivestockEntity::class,
         AppNotificationEntity::class,
-        StoredFileEntity::class
+        StoredFileEntity::class,
+        FarmPlotEntity::class,
+        IrrigationLogEntity::class,
+        SoilTestEntity::class,
+        FarmIncomeSaleEntity::class,
+        CropHarvestEntity::class,
+        FarmAssetEntity::class,
+        AssetMaintenanceEntity::class,
+        MarketplaceProfileEntity::class,
+        MarketplaceListingEntity::class,
+        BuyerRequirementEntity::class,
+        SupplierProfileEntity::class,
+        MarketplaceInquiryEntity::class,
+        MarketplaceOrderEntity::class,
+        MarketplaceFavoriteEntity::class,
+        AcademyCourseRecordEntity::class,
+        AcademyEnrollmentEntity::class,
+        AcademyLessonStateEntity::class,
+        AcademyQuizAttemptEntity::class,
+        AcademyCertificateEntity::class,
+        AcademyLearningPathEntity::class,
+        AcademyDiscussionEntity::class
     ],
-    version = 5,
+    version = 9,
     exportSchema = false
 )
 abstract class AgriDatabase : RoomDatabase() {
@@ -45,6 +71,11 @@ abstract class AgriDatabase : RoomDatabase() {
     abstract fun cropRecommendationDao(): CropRecommendationDao
     abstract fun knowledgeArticleDao(): KnowledgeArticleDao
     abstract fun diseaseReportDao(): DiseaseReportDao
+    abstract fun healthKnowledgeDao(): HealthKnowledgeDao
+    abstract fun livestockAnimalDao(): LivestockAnimalDao
+    abstract fun livestockHealthReportDao(): LivestockHealthReportDao
+    abstract fun livestockCareRecordDao(): LivestockCareRecordDao
+    abstract fun healthAssessmentFeedbackDao(): HealthAssessmentFeedbackDao
     abstract fun aiMessageDao(): AiMessageDao
     abstract fun communityDao(): CommunityDao
     abstract fun marketEntryDao(): MarketEntryDao
@@ -53,6 +84,27 @@ abstract class AgriDatabase : RoomDatabase() {
     abstract fun farmLivestockDao(): FarmLivestockDao
     abstract fun appNotificationDao(): AppNotificationDao
     abstract fun storedFileDao(): StoredFileDao
+    abstract fun farmPlotDao(): FarmPlotDao
+    abstract fun irrigationLogDao(): IrrigationLogDao
+    abstract fun soilTestDao(): SoilTestDao
+    abstract fun farmIncomeSaleDao(): FarmIncomeSaleDao
+    abstract fun cropHarvestDao(): CropHarvestDao
+    abstract fun farmAssetDao(): FarmAssetDao
+    abstract fun assetMaintenanceDao(): AssetMaintenanceDao
+    abstract fun marketplaceProfileDao(): MarketplaceProfileDao
+    abstract fun marketplaceListingDao(): MarketplaceListingDao
+    abstract fun buyerRequirementDao(): BuyerRequirementDao
+    abstract fun supplierProfileDao(): SupplierProfileDao
+    abstract fun marketplaceInquiryDao(): MarketplaceInquiryDao
+    abstract fun marketplaceOrderDao(): MarketplaceOrderDao
+    abstract fun marketplaceFavoriteDao(): MarketplaceFavoriteDao
+    abstract fun academyCourseRecordDao(): AcademyCourseRecordDao
+    abstract fun academyEnrollmentDao(): AcademyEnrollmentDao
+    abstract fun academyLessonStateDao(): AcademyLessonStateDao
+    abstract fun academyQuizAttemptDao(): AcademyQuizAttemptDao
+    abstract fun academyCertificateDao(): AcademyCertificateDao
+    abstract fun academyLearningPathDao(): AcademyLearningPathDao
+    abstract fun academyDiscussionDao(): AcademyDiscussionDao
 
     companion object {
         @Volatile
@@ -82,7 +134,31 @@ abstract class AgriDatabase : RoomDatabase() {
                 seedInitialFarmLocations(database.farmLocationDao())
                 seedInitialMarketPrices(database.marketEntryDao())
                 seedInitialCommunityPosts(database.communityDao())
+                seedInitialHealthKnowledge(database.healthKnowledgeDao())
             }
+        }
+
+        private suspend fun seedInitialHealthKnowledge(dao: HealthKnowledgeDao) {
+            if (dao.count() > 0) return
+            val entries = com.example.data.catalog.HealthKnowledgeCatalog.cropProblems.map { entry ->
+                HealthKnowledgeEntity(
+                    slug = entry.slug,
+                    kind = entry.kind,
+                    title = entry.title,
+                    category = entry.category,
+                    affectedCrops = entry.affectedCrops.joinToString(", "),
+                    visibleSymptoms = entry.visibleSymptoms,
+                    associatedConditions = entry.associatedConditions,
+                    confusedWith = entry.confusedWith,
+                    preventionInfo = entry.preventionInfo,
+                    safeManagementGuidance = entry.safeManagementGuidance,
+                    referenceSources = entry.referenceSources,
+                    sourceUrl = entry.sourceUrl,
+                    verificationStatus = entry.verificationStatus,
+                    lastReviewedDate = "2026-02-01"
+                )
+            }
+            dao.insertAll(entries)
         }
 
         private suspend fun seedInitialFarmLocations(dao: FarmLocationDao) {

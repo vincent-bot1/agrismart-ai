@@ -60,6 +60,8 @@ import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TagPill
 
+import com.example.data.local.HealthKnowledgeEntity
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminDashboardScreen(
@@ -71,10 +73,15 @@ fun AdminDashboardScreen(
     marketEntries: List<MarketEntryEntity>,
     customCourses: List<CustomCourseEntity>,
     knowledgeArticles: List<KnowledgeArticleEntity>,
+    localHealthKnowledge: List<HealthKnowledgeEntity> = emptyList(),
     onRefreshMonitoring: () -> Unit = {},
     onUpdateUserRole: (userId: String, role: String, expertVerified: Boolean, status: String) -> Unit = { _, _, _, _ -> },
     onToggleProvider: (providerKey: String, enabled: Boolean) -> Unit = { _, _ -> },
     onTriggerCron: (String) -> Unit = {},
+    onReviewRemoteHealthReport: (targetType: String, remoteId: String, reviewerNotes: String, status: String) -> Unit = { _, _, _, _ -> },
+    onVerifyRemoteHealthKb: (kind: String, remoteId: String, decision: String) -> Unit = { _, _, _ -> },
+    onVerifyLocalHealthKb: (id: Long, decision: String) -> Unit = { _, _ -> },
+    onResolveRemoteExpertReview: (reviewId: String, notes: String) -> Unit = { _, _ -> },
     onToggleHidePost: (Long, Boolean) -> Unit,
     onClearReports: (Long) -> Unit,
     onDeleteMarketEntry: (Long) -> Unit,
@@ -100,6 +107,20 @@ fun AdminDashboardScreen(
     ) -> Unit,
     onVerifyKnowledgeArticle: (Long, String) -> Unit,
     onDeleteKnowledgeArticle: (Long) -> Unit,
+    onModerateMarketplaceListing: (listingId: String, decision: String, verifyListing: Boolean, reason: String) -> Unit = { _, _, _, _ -> },
+    onReviewSupplierApp: (supplierId: String, decision: String, notes: String) -> Unit = { _, _, _ -> },
+    onResolveMarketplaceReport: (reportId: String, status: String, notes: String) -> Unit = { _, _, _ -> },
+    onModerateMarketPriceRecord: (recordId: String, decision: String) -> Unit = { _, _ -> },
+    academyCourses: List<com.example.data.local.AcademyCourseRecordEntity> = emptyList(),
+    academyDiscussions: List<com.example.data.local.AcademyDiscussionEntity> = emptyList(),
+    academyCertificates: List<com.example.data.local.AcademyCertificateEntity> = emptyList(),
+    academyAiDraftPreview: String? = null,
+    isAcademyBusy: Boolean = false,
+    onAcademyUpsertCourse: (String, String, String, String, Int, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onAcademyGenerateAiDraft: (String, String, String) -> Unit = { _, _, _ -> },
+    onAcademyReviewCourse: (String, String) -> Unit = { _, _ -> },
+    onAcademyModerateDiscussion: (com.example.data.local.AcademyDiscussionEntity, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onAcademyRevokeCertificate: (String, String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     var courseTitle by remember { mutableStateOf("") }
@@ -490,6 +511,43 @@ fun AdminDashboardScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                AdminHealthQcSection(
+                    adminSnapshot = adminSnapshot,
+                    localHealthKnowledge = localHealthKnowledge,
+                    onReviewRemoteHealthReport = onReviewRemoteHealthReport,
+                    onVerifyRemoteHealthKb = onVerifyRemoteHealthKb,
+                    onVerifyLocalHealthKb = onVerifyLocalHealthKb,
+                    onResolveRemoteExpertReview = onResolveRemoteExpertReview
+                )
+            }
+
+            item {
+                AdminMarketplaceSection(
+                    adminSnapshot = adminSnapshot,
+                    onModerateListing = onModerateMarketplaceListing,
+                    onReviewSupplier = onReviewSupplierApp,
+                    onResolveReport = onResolveMarketplaceReport,
+                    onModerateMarketPrice = onModerateMarketPriceRecord
+                )
+            }
+
+            item {
+                AdminAcademySection(
+                    academyStats = adminSnapshot?.academyStats ?: com.example.data.neon.AdminAcademyStatsDto(),
+                    academyCourses = academyCourses,
+                    discussions = academyDiscussions,
+                    certificates = academyCertificates,
+                    aiDraftPreview = academyAiDraftPreview,
+                    isBusy = isAcademyBusy,
+                    onUpsertCourse = onAcademyUpsertCourse,
+                    onGenerateAiDraft = onAcademyGenerateAiDraft,
+                    onReviewCourse = onAcademyReviewCourse,
+                    onModerateDiscussion = onAcademyModerateDiscussion,
+                    onRevokeCertificate = onAcademyRevokeCertificate
+                )
             }
 
             // Community Moderation Queue

@@ -78,8 +78,13 @@ fun DiseaseIdScreen(
         imageBase64: String?,
         symptomStarted: String,
         wateringInfo: String,
-        recentActivities: String
+        recentActivities: String,
+        growthStage: String,
+        farmLocation: String,
+        growingConditions: String,
+        mimeType: String
     ) -> Unit,
+    onAnswerClarification: (reportId: Long, answer: String) -> Unit = { _, _ -> },
     onCreateReferral: (cropName: String, summary: String) -> Unit,
     onDeleteReport: (Long) -> Unit,
     onBack: (() -> Unit)? = null
@@ -88,27 +93,52 @@ fun DiseaseIdScreen(
     val s = AppStrings.get(language)
     val isSw = language == AppLanguage.SWAHILI
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var imageValidationError by remember { mutableStateOf<String?>(null) }
     var cropName by remember { mutableStateOf("Tomatoes") }
+    var growthStage by remember { mutableStateOf("Vegetative") }
+    var farmLocation by remember(region) { mutableStateOf(region) }
+    var growingConditions by remember { mutableStateOf("Open field / Rainfed + Drip") }
     var symptomNotes by remember { mutableStateOf("") }
     var symptomStarted by remember { mutableStateOf("3 days ago") }
     var wateringInfo by remember { mutableStateOf("Drip / Morning watering") }
     var recentActivities by remember { mutableStateOf("") }
 
     val quickCrops = listOf("Tomatoes", "Maize", "Potatoes", "Beans", "Onions", "Cabbages", "Kale", "Avocados", "Coffee")
+    val quickStages = listOf("Seedling", "Vegetative", "Flowering", "Fruiting", "Maturity")
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
-        onResult = { uri -> if (uri != null) selectedImageUri = uri }
+        onResult = { uri ->
+            imageValidationError = null
+            if (uri != null) {
+                val mime = context.contentResolver.getType(uri)?.lowercase() ?: "image/jpeg"
+                if (mime !in setOf("image/jpeg", "image/png", "image/webp")) {
+                    imageValidationError = "Unsupported format ($mime). Choose JPEG, PNG, or WebP."
+                } else {
+                    val sizeOk = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes().size <= 8 * 1024 * 1024 } ?: true
+                    }.getOrDefault(true)
+                    if (!sizeOk) {
+                        imageValidationError = "Image exceeds maximum 8 MB upload limit."
+                    } else {
+                        selectedImageUri = uri
+                    }
+                }
+            }
+        }
     )
 
-    fun readBase64Safe(uri: Uri?): String? {
-        if (uri == null || !NeonConfig.isConfigured()) return null
-        return runCatching {
+    fun readBase64Safe(uri: Uri?): Pair<String?, String> {
+        if (uri == null) return null to "image/jpeg"
+        val mime = context.contentResolver.getType(uri)?.lowercase() ?: "image/jpeg"
+        if (!NeonConfig.isConfigured()) return null to mime
+        val b64 = runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val bytes = stream.readBytes()
-                if (bytes.size <= 3_500_000) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+                if (bytes.size <= 5_000_000) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
             }
         }.getOrNull()
+        return b64 to mime
     }
 
     Scaffold(
@@ -158,6 +188,10 @@ fun DiseaseIdScreen(
                             )
                         }
 
+                        if (imageValidationError != null) {
+                            Text(imageValidationError!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+
                         OutlinedButton(
                             onClick = {
                                 photoPickerLauncher.launch(
@@ -191,6 +225,37 @@ fun DiseaseIdScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        Text(if (isSw) "Hatua ya Ukuaji" else "Plant Growth Stage", style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            quickStages.forEach { st ->
+                                FilterChip(
+                                    selected = growthStage.equals(st, ignoreCase = true),
+                                    onClick = { growthStage = st },
+                                    label = { Text(st) }
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = farmLocation,
+                                onValueChange = { farmLocation = it },
+                                label = { Text(if (isSw) "Mahali pa Shamba" else "Farm Location") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = growingConditions,
+                                onValueChange = { growingConditions = it },
+                                label = { Text(if (isSw) "Hali ya Ukuaji" else "Growing Conditions") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
                         OutlinedTextField(
                             value = symptomNotes,
@@ -227,7 +292,7 @@ fun DiseaseIdScreen(
 
                         Button(
                             onClick = {
-                                val b64 = readBase64Safe(selectedImageUri)
+                                val (b64, mime) = readBase64Safe(selectedImageUri)
                                 onAnalyzePhoto(
                                     cropName,
                                     symptomNotes,
@@ -235,7 +300,11 @@ fun DiseaseIdScreen(
                                     b64,
                                     symptomStarted,
                                     wateringInfo,
-                                    recentActivities
+                                    recentActivities,
+                                    growthStage,
+                                    farmLocation,
+                                    growingConditions,
+                                    mime
                                 )
                             },
                             enabled = !isAnalyzing && (selectedImageUri != null || symptomNotes.isNotBlank()),
@@ -277,24 +346,44 @@ fun DiseaseIdScreen(
                                 )
                             }
                             Text(latestResult.possibleIssue, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Uncertainty: ${latestResult.uncertaintyLevel}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-                            Text("Visible Symptoms: ${latestResult.visibleSymptoms}", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "Possible Causes & Alternatives:\n" + latestResult.alternativeExplanations.joinToString("\n• ", prefix = "• "),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Text("9. Confidence & Uncertainty: ${latestResult.uncertaintyLevel}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                            Text("1–2. Crop ID & Visible Symptoms: ${latestResult.visibleSymptoms}", style = MaterialTheme.typography.bodyMedium)
+                            if (latestResult.alternativeExplanations.isNotEmpty()) {
+                                Text(
+                                    "3. Possible Disease / Pest Causes:\n" + latestResult.alternativeExplanations.joinToString("\n• ", prefix = "• "),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (latestResult.nutrientDeficiencies.isNotEmpty()) {
+                                Text(
+                                    "4. Nutrient Deficiency Possibilities:\n" + latestResult.nutrientDeficiencies.joinToString("\n• ", prefix = "• "),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (latestResult.environmentalStresses.isNotEmpty()) {
+                                Text(
+                                    "5. Environmental Stress Possibilities:\n" + latestResult.environmentalStresses.joinToString("\n• ", prefix = "• "),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             if (latestResult.clarifyingQuestions.isNotEmpty()) {
                                 Text(
-                                    "Additional Information Needed:\n" + latestResult.clarifyingQuestions.joinToString("\n• ", prefix = "• "),
+                                    "6. Clarifying Follow-Up Questions:\n" + latestResult.clarifyingQuestions.joinToString("\n• ", prefix = "• "),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
                             Text(
-                                "Recommended Preventive & Safe Management:\n" + latestResult.safeNextSteps.joinToString("\n• ", prefix = "• "),
+                                "7. Safe Non-Prescriptive Next Steps:\n" + latestResult.safeNextSteps.joinToString("\n• ", prefix = "• "),
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (latestResult.preventionRecommendations.isNotEmpty()) {
+                                Text(
+                                    "8. Preventive Recommendations:\n" + latestResult.preventionRecommendations.joinToString("\n• ", prefix = "• "),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             Text(
-                                "When to Seek Expert Assistance: ${latestResult.whenToContactExpert}",
+                                "10. When Physical / Expert Inspection is Necessary: ${latestResult.whenToContactExpert}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -342,22 +431,41 @@ fun DiseaseIdScreen(
             if (savedReports.isNotEmpty()) {
                 item { SectionHeader(title = if (isSw) "Ripoti Zilizohifadhiwa" else "Saved Inspection History") }
                 items(savedReports, key = { it.id }) { report ->
+                    var answerDraft by remember(report.id) { mutableStateOf(report.farmerClarificationAnswer) }
                     Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${report.cropName} — ${report.possibleIssue}", style = MaterialTheme.typography.titleSmall)
-                                TagPill(text = report.confidenceLabel)
-                                if (report.symptomStarted.isNotBlank() || report.wateringInfo.isNotBlank()) {
-                                    Text(
-                                        "Onset: ${report.symptomStarted} • Water: ${report.wateringInfo}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("${report.cropName} (${report.growthStage}) — ${report.possibleIssue}", style = MaterialTheme.typography.titleSmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        TagPill(text = if (report.assessmentSource == "expert_reviewed") "Expert Reviewed" else "AI Preliminary")
+                                        TagPill(text = report.status)
+                                    }
+                                    if (report.symptomStarted.isNotBlank() || report.wateringInfo.isNotBlank()) {
+                                        Text(
+                                            "Onset: ${report.symptomStarted} • Water: ${report.wateringInfo}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(report.nextSteps, style = MaterialTheme.typography.bodySmall, maxLines = 3)
                                 }
-                                Text(report.nextSteps, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                                IconButton(onClick = { onDeleteReport(report.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete report")
+                                }
                             }
-                            IconButton(onClick = { onDeleteReport(report.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete report")
+                            if (report.clarifyingQuestionsText.isNotBlank()) {
+                                Text("Follow-up Questions: ${report.clarifyingQuestionsText}", style = MaterialTheme.typography.labelSmall)
+                                OutlinedTextField(
+                                    value = answerDraft,
+                                    onValueChange = { answerDraft = it },
+                                    label = { Text("Your Clarification Answer") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedButton(
+                                    onClick = { onAnswerClarification(report.id, answerDraft) },
+                                    enabled = answerDraft.isNotBlank()
+                                ) { Text("Save Clarification") }
                             }
                         }
                     }

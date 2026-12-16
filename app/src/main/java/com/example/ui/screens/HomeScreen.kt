@@ -88,6 +88,11 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.TagPill
 import com.example.ui.navigation.Routes
 
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.WaterDrop
+
 private data class ModuleTile(
     val title: String,
     val subtitle: String,
@@ -110,6 +115,9 @@ fun HomeScreen(
     notifications: List<AppNotificationEntity> = emptyList(),
     unreadNotificationCount: Int = 0,
     customCoursesCount: Int = 0,
+    cropHealthCount: Int = 0,
+    livestockHealthCount: Int = 0,
+    careRemindersDue: Int = 0,
     onNavigate: (String) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onMarkNotificationRead: (AppNotificationEntity, Boolean) -> Unit = { _, _ -> },
@@ -172,6 +180,7 @@ fun HomeScreen(
 
     val modules = listOf(
         ModuleTile(s.navAiAssistant, if (isSw) "Uliza maswali" else "Ask farming AI", Icons.Default.SmartToy, Routes.AI_ASSISTANT, "tile_ai"),
+        ModuleTile(s.navHealthCentre, if (isSw) "Mimea & Mifugo" else "Plant & Vet Hub", Icons.Default.HealthAndSafety, Routes.HEALTH_CENTRE, "tile_health_centre"),
         ModuleTile(s.navRecommender, if (isSw) "Ushauri wa mazao" else "9-factor match", Icons.Default.AutoAwesome, Routes.RECOMMENDER, "tile_recommender"),
         ModuleTile(s.navCrops, if (isSw) "Mazao 20+" else "20 crops guide", Icons.Default.Eco, Routes.CROPS, "tile_crops"),
         ModuleTile(s.navLivestock, if (isSw) "Mifugo 11" else "11 species", Icons.Default.Pets, Routes.LIVESTOCK, "tile_livestock"),
@@ -179,7 +188,10 @@ fun HomeScreen(
         ModuleTile(s.navAcademy, "$completedLessons/$totalLessons", Icons.Default.School, Routes.ACADEMY, "tile_academy"),
         ModuleTile(s.navWeather, profile.region, Icons.Default.Cloud, Routes.WEATHER, "tile_weather"),
         ModuleTile(s.navPlanner, "${activeCrops.size} " + if (isSw) "mazao" else "crops", Icons.Default.CalendarMonth, Routes.PLANNER, "tile_planner"),
-        ModuleTile(s.navMarket, if (isSw) "Bei za ${profile.currency.code}" else "${profile.currency.code} & buyers", Icons.Default.Storefront, Routes.MARKET, "tile_market"),
+        ModuleTile(s.navPlotsIrrigation, if (isSw) "Vitalu, Udongo" else "Plots, Soil & Water", Icons.Default.WaterDrop, Routes.PLOTS_SOIL_IRRIGATION, "tile_plots_soil"),
+        ModuleTile(s.navFinanceAssets, if (isSw) "Mauzo, Faida, Mali" else "P&L, Sales & Assets", Icons.Default.Analytics, Routes.FINANCE_ASSETS, "tile_finance_assets"),
+        ModuleTile(s.navMarketplace, if (isSw) "Uza & Nunua" else "Buy, sell & inputs", Icons.Default.ShoppingBag, Routes.MARKETPLACE, "tile_marketplace"),
+        ModuleTile(s.navMarket, if (isSw) "Bei za ${profile.currency.code}" else "${profile.currency.code} & prices", Icons.Default.Storefront, Routes.MARKET, "tile_market"),
         ModuleTile(s.navCalculator, if (isSw) "Faida & Mavuno" else "P&L & Forecast", Icons.Default.Calculate, Routes.CALCULATOR, "tile_calc"),
         ModuleTile(s.navCommunity, if (isSw) "Jukwaa" else "Farmer forum", Icons.Default.Forum, Routes.COMMUNITY, "tile_community"),
         ModuleTile(s.navMyFarm, profile.farmName, Icons.Default.Landscape, Routes.MY_FARM, "tile_myfarm"),
@@ -491,6 +503,50 @@ fun HomeScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Income: KES ${totalIncomeKes.toInt()}", style = MaterialTheme.typography.labelSmall, color = incomeColor)
                         Text("Expenses: KES ${totalExpenseKes.toInt()}", style = MaterialTheme.typography.labelSmall, color = expenseColor)
+                    }
+                }
+            }
+        }
+
+        // Plant & Livestock Health Centre Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigate(Routes.HEALTH_CENTRE) }
+                    .testTag("home_health_centre_card"),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.HealthAndSafety, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                if (isSw) "Kituo cha Afya ya Mimea & Mifugo" else "Plant & Livestock Health Centre",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TagPill(text = "$careRemindersDue due")
+                    }
+                    Text(
+                        if (isSw) "Ripoti za mazao: $cropHealthCount • Ripoti za mifugo: $livestockHealthCount • Ratiba za chanjo: $careRemindersDue"
+                        else "Crop assessments: $cropHealthCount • Livestock checks: $livestockHealthCount • Preventive care due: $careRemindersDue",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onNavigate(Routes.DISEASE_ID) },
+                            modifier = Modifier.weight(1f).testTag("home_plant_doctor_btn")
+                        ) { Text(if (isSw) "Daktari wa Mimea" else "AI Plant Doctor") }
+                        Button(
+                            onClick = { onNavigate(Routes.HEALTH_CENTRE) },
+                            modifier = Modifier.weight(1f).testTag("home_health_hub_btn")
+                        ) { Text(if (isSw) "Fungua Kituo" else "Open Hub") }
                     }
                 }
             }
