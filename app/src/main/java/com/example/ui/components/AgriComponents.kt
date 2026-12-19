@@ -146,9 +146,11 @@ fun SectionHeader(
 fun TagPill(
     text: String,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
+    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    modifier: Modifier = Modifier
 ) {
     Surface(
+        modifier = modifier,
         color = containerColor,
         shape = MaterialTheme.shapes.small
     ) {

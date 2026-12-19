@@ -39,8 +39,8 @@ Remote MCP endpoint (also configured in `.mcp.json`): `https://mcp.neon.tech/mcp
   - `neon-backend/lib/db.ts`
   - `neon-backend/lib/neonClients.ts`
   - `neon-backend/neon.ts`
-  - `neon-backend/functions/farm-alerts-scheduler/index.ts` (6-hour `schedule` trigger)
-  - `neon-backend/functions/crop-photos-processor/index.ts` (`storage_object_created` trigger on `crop-photos`)
+  - `neon-backend/functions/farm-alerts-scheduler/index.ts` (slug `farmalerts`, 6-hour `schedule` trigger)
+  - `neon-backend/functions/crop-photos-processor/index.ts` (slug `cropphotos`, `storage_object_created` trigger on `crop-photos`)
 
 ## 4. Authentication Rules
 - Use **managed Neon Auth (Better Auth)** via `NEON_AUTH_BASE_URL` (or `BETTER_AUTH_URL` / `NEON_AUTH_URL` / `VITE_NEON_AUTH_URL` fallback).

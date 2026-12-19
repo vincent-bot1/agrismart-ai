@@ -66,8 +66,8 @@ vercel --prod
 
 ## 5. Neon Functions & Triggers (`neon-backend/neon.ts`)
 Two Neon Functions are declared in `neon-backend/neon.ts` using `parseTriggerDelivery` from `@neon/functions/triggers`:
-- **`farm-alerts-scheduler`** (`schedule` trigger, `0 */6 * * *`) — checks Open-Meteo hazards, overdue farm tasks, and upcoming livestock vaccinations, logging idempotently into `cron_job_runs`.
-- **`crop-photos-processor`** (`storage_object_created` trigger on bucket `crop-photos`) — validates uploaded crop photo metadata/paths and updates `stored_files.processing_status`.
+- **`farmalerts`** (`functions/farm-alerts-scheduler/index.ts`, `schedule` trigger, `0 */6 * * *`) — checks Open-Meteo hazards, overdue farm tasks, and upcoming livestock vaccinations, logging idempotently into `cron_job_runs`.
+- **`cropphotos`** (`functions/crop-photos-processor/index.ts`, `storage_object_created` trigger on bucket `crop-photos`) — validates uploaded crop photo metadata/paths and updates `stored_files.processing_status`.
 
 Deploy locally after signing in with `neon login`:
 ```bash

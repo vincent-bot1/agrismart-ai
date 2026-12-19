@@ -592,6 +592,8 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onUpdateLivestockReportFollowUp = viewModel::updateLivestockReportFollowUp,
                                 onRequestExpertReview = viewModel::requestHealthExpertReview,
                                 onSubmitHealthFeedback = viewModel::submitHealthFeedback,
+                                onToggleRemedyCheck = viewModel::toggleRemedyCheck,
+                                onResetRemedyChecks = viewModel::resetRemedyChecks,
                                 onBack = { navController.popBackStack() }
                             )
                         }

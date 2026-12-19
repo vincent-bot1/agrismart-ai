@@ -37,5 +37,13 @@ curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/api/data?table=profiles" 
 curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$BASE_URL/api/cron?job=all" | head -c 300; echo ""
 ```
 
-## 4. Android App Pointing to Vercel
+## 4. Neon Functions & Migration 008 Check (`fancy-recipe-13321783` / `main`)
+```bash
+cd neon-backend
+npx neon@latest link --project-id fancy-recipe-13321783 --branch-id br-polished-wind-aqqwfh34
+psql "$DATABASE_URL_UNPOOLED" -f migrations/008_neon_functions_metadata.sql
+npx neon@latest deploy --env .env.local
+```
+
+## 5. Android App Pointing to Vercel
 Set `NEON_API_BASE_URL=https://agrismart-ai-three.vercel.app` in **AI Studio Secrets panel**, then rebuild.

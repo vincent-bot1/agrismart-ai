@@ -387,6 +387,9 @@ interface StoredFileDao {
 
     @Query("DELETE FROM stored_files WHERE objectKey = :objectKey")
     suspend fun deleteByObjectKey(objectKey: String)
+
+    @Query("UPDATE stored_files SET processingStatus = :status, processingNotes = :notes WHERE objectKey = :objectKey")
+    suspend fun updateValidationStatus(objectKey: String, status: String, notes: String)
 }
 
 @Dao

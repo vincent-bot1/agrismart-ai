@@ -38,6 +38,7 @@ import com.example.data.catalog.LivestockCatalog
 import com.example.data.catalog.LivestockGuide
 import com.example.data.local.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.TagPill
@@ -104,7 +105,7 @@ fun LivestockScreen(
                     value = query,
                     onValueChange = { query = it },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text(if (isSw) "Tafuta mifugo (mfano Ng'ombe, Kuku, Samaki)..." else "Search 11 livestock species...") },
+                    placeholder = { Text(AppStringsExtended.get(language).searchLivestockHint) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()

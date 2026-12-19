@@ -1,22 +1,14 @@
 import { neon } from '@neondatabase/serverless';
-import { parseTriggerDelivery } from '@neon/functions/triggers';
+import { isScheduleTriggerInvocation, parseTriggerDelivery } from '@neon/functions/triggers';
 
 /**
  * Neon Function: farm-alerts-scheduler
- * Trigger: schedule ("0 */6 * * *" UTC — every 6 hours)
+ * Trigger: schedule (every 6 hours UTC, cron 0 every-6th-hour)
  *
  * Checks Open-Meteo weather hazards for up to 15 farms with coordinates,
  * flags overdue farm tasks, surfaces upcoming livestock vaccinations,
  * and logs idempotent runs in `cron_job_runs`.
  */
-
-type DeliveryEnvelope = {
-  type?: string;
-  data?: Record<string, unknown>;
-  ok?: boolean;
-  value?: { type?: string; data?: Record<string, unknown> };
-  error?: unknown;
-};
 
 function json(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -49,26 +41,28 @@ function buildPeriodKey(now = new Date()): string {
 
 async function authenticateDelivery(
   request: Request
-): Promise<{ ok: true; source: 'trigger' | 'manual_secret'; scheduledAt: string } | { ok: false; status: number; reason: string }> {
+): Promise<
+  | { ok: true; source: 'trigger' | 'manual_secret'; scheduledAt: string; invocationId?: string }
+  | { ok: false; status: number; reason: string }
+> {
   if (isAuthorizedManualTrigger(request)) {
     return { ok: true, source: 'manual_secret', scheduledAt: new Date().toISOString() };
   }
-  try {
-    const raw = (await parseTriggerDelivery(request)) as unknown as DeliveryEnvelope;
-    const envelope = raw?.value ? raw.value : raw;
-    if (raw?.ok === false) {
-      return { ok: false, status: 401, reason: 'Invalid trigger delivery signature or payload.' };
-    }
-    if (envelope?.type && envelope.type !== 'schedule') {
-      return { ok: false, status: 400, reason: `Unsupported trigger type: ${envelope.type}` };
-    }
-    const scheduledAt = typeof envelope?.data?.scheduled_at === 'string'
-      ? envelope.data.scheduled_at
-      : new Date().toISOString();
-    return { ok: true, source: 'trigger', scheduledAt };
-  } catch {
-    return { ok: false, status: 401, reason: 'Unauthorized trigger delivery.' };
+
+  const parsed = await parseTriggerDelivery(request);
+  if (!parsed.ok) {
+    return { ok: false, status: 401, reason: `Invalid trigger delivery (${parsed.error}).` };
   }
+  if (!isScheduleTriggerInvocation(parsed.invocation)) {
+    return { ok: false, status: 400, reason: `Unsupported trigger type: ${parsed.invocation.type}` };
+  }
+
+  return {
+    ok: true,
+    source: 'trigger',
+    scheduledAt: parsed.invocation.data.scheduledAt,
+    invocationId: parsed.invocation.invocationId,
+  };
 }
 
 export default {
@@ -96,9 +90,14 @@ export default {
       return json({ ok: false, error: 'DATABASE_URL is not configured.' }, 500);
     }
 
+    const scheduledDate = new Date(auth.scheduledAt);
+    if (Number.isNaN(scheduledDate.getTime())) {
+      return json({ ok: false, error: 'Invalid scheduledAt timestamp.' }, 400);
+    }
+
     const sql = neon(dbUrl);
     const jobName = 'neon_farm_alerts_6h';
-    const periodKey = buildPeriodKey(new Date(auth.scheduledAt));
+    const periodKey = buildPeriodKey(scheduledDate);
 
     const inserted = (await sql`
       INSERT INTO cron_job_runs (job_name, period_key, status, attempts)
@@ -119,6 +118,7 @@ export default {
 
     const summary = {
       source: auth.source,
+      invocationId: auth.invocationId ?? null,
       farmsChecked: 0,
       weatherAlertsCreated: 0,
       overdueTaskAlertsCreated: 0,

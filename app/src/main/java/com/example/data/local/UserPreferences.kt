@@ -80,7 +80,8 @@ data class FarmerProfile(
     val neonUserId: String = "",
     val neonSessionToken: String = "",
     val isOnboarded: Boolean = true,
-    val pinnedModules: Set<String> = DEFAULT_PINNED_MODULES
+    val pinnedModules: Set<String> = DEFAULT_PINNED_MODULES,
+    val completedRemedyChecks: Set<String> = emptySet()
 ) {
     companion object {
         val DEFAULT_PINNED_MODULES: Set<String> = setOf("ai_assistant", "disease_id", "planner", "marketplace")
@@ -126,6 +127,7 @@ class UserPreferencesRepository(private val context: Context) {
         val NEON_SESSION = stringPreferencesKey("neon_session")
         val IS_ONBOARDED = booleanPreferencesKey("is_onboarded")
         val PINNED_MODULES = stringSetPreferencesKey("pinned_modules")
+        val COMPLETED_REMEDY_CHECKS = stringSetPreferencesKey("completed_remedy_checks")
     }
 
     val profileFlow: Flow<FarmerProfile> = context.dataStore.data.map { prefs ->
@@ -169,7 +171,8 @@ class UserPreferencesRepository(private val context: Context) {
             neonUserId = prefs[Keys.NEON_UID] ?: "",
             neonSessionToken = prefs[Keys.NEON_SESSION] ?: "",
             isOnboarded = prefs[Keys.IS_ONBOARDED] ?: true,
-            pinnedModules = prefs[Keys.PINNED_MODULES] ?: FarmerProfile.DEFAULT_PINNED_MODULES
+            pinnedModules = prefs[Keys.PINNED_MODULES] ?: FarmerProfile.DEFAULT_PINNED_MODULES,
+            completedRemedyChecks = prefs[Keys.COMPLETED_REMEDY_CHECKS] ?: emptySet()
         )
     }
 
@@ -262,6 +265,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setPinnedModules(routes: Set<String>) {
         context.dataStore.edit {
             it[Keys.PINNED_MODULES] = routes
+        }
+    }
+
+    suspend fun setCompletedRemedyChecks(keys: Set<String>) {
+        context.dataStore.edit {
+            it[Keys.COMPLETED_REMEDY_CHECKS] = keys
         }
     }
 

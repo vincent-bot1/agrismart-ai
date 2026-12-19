@@ -1,6 +1,10 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -383,6 +387,8 @@ class AgriViewModel @JvmOverloads constructor(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     init {
         viewModelScope.launch {
             profile
@@ -394,6 +400,38 @@ class AgriViewModel @JvmOverloads constructor(
         }
         viewModelScope.launch {
             refreshLocalNotifications()
+        }
+        registerConnectivityAutoSync()
+    }
+
+    private fun registerConnectivityAutoSync() {
+        val cm = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = cm.getNetworkCapabilities(network)
+                val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                if (!hasInternet) return
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(2_500L)
+                    if (pendingSyncOps.value.isNotEmpty() && NeonConfig.isConfigured() && profile.value.neonSessionToken.isNotBlank()) {
+                        flushPendingSyncQueue(force = false)
+                    }
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        networkCallback?.let { cb ->
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { cm?.unregisterNetworkCallback(cb) }
+            networkCallback = null
         }
     }
 
@@ -1029,17 +1067,27 @@ class AgriViewModel @JvmOverloads constructor(
 
         neonClient.fetchStoredFiles(sessionToken).getOrNull()?.let { remoteFiles ->
             val existingKeys = storedFiles.value.map { it.objectKey }.toSet()
-            remoteFiles.filter { it.objectKey !in existingKeys }.forEach { rf ->
-                db.storedFileDao().insert(
-                    StoredFileEntity(
-                        bucket = rf.bucket,
-                        objectKey = rf.objectKey,
-                        fileCategory = rf.fileCategory,
-                        mimeType = rf.mimeType,
-                        sizeBytes = rf.sizeBytes
+            remoteFiles.forEach { rf ->
+                if (rf.objectKey !in existingKeys) {
+                    db.storedFileDao().insert(
+                        StoredFileEntity(
+                            bucket = rf.bucket,
+                            objectKey = rf.objectKey,
+                            fileCategory = rf.fileCategory,
+                            mimeType = rf.mimeType,
+                            sizeBytes = rf.sizeBytes,
+                            processingStatus = rf.processingStatus,
+                            processingNotes = rf.processingNotes
+                        )
                     )
-                )
-                syncedItems++
+                    syncedItems++
+                } else {
+                    db.storedFileDao().updateValidationStatus(
+                        objectKey = rf.objectKey,
+                        status = rf.processingStatus,
+                        notes = rf.processingNotes
+                    )
+                }
             }
         }
 
@@ -4880,6 +4928,22 @@ class AgriViewModel @JvmOverloads constructor(
         val updated = if (route in current) current - route else current + route
         viewModelScope.launch {
             prefsRepo.setPinnedModules(updated)
+        }
+    }
+
+    fun toggleRemedyCheck(storageKey: String, checked: Boolean) {
+        val current = profile.value.completedRemedyChecks
+        val updated = if (checked) current + storageKey else current - storageKey
+        viewModelScope.launch {
+            prefsRepo.setCompletedRemedyChecks(updated)
+        }
+    }
+
+    fun resetRemedyChecks(protocolSlug: String) {
+        val prefix = "$protocolSlug::"
+        val updated = profile.value.completedRemedyChecks.filterNot { it.startsWith(prefix) }.toSet()
+        viewModelScope.launch {
+            prefsRepo.setCompletedRemedyChecks(updated)
         }
     }
 

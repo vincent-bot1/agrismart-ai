@@ -15,11 +15,11 @@ export default defineConfig({
     enabled: true,
   },
   functions: {
-    'farm-alerts-scheduler': {
+    farmalerts: {
       name: 'Farm Alerts Scheduler',
       source: './functions/farm-alerts-scheduler/index.ts',
     },
-    'crop-photos-processor': {
+    cropphotos: {
       name: 'Crop Photos Processor',
       source: './functions/crop-photos-processor/index.ts',
     },
@@ -27,12 +27,12 @@ export default defineConfig({
   triggers: {
     'farm-alerts-every-6h': {
       type: 'schedule',
-      function: 'farm-alerts-scheduler',
+      function: 'farmalerts',
       cron: '0 */6 * * *',
     },
     'crop-photos-uploaded': {
       type: 'storage_object_created',
-      function: 'crop-photos-processor',
+      function: 'cropphotos',
       bucket: 'crop-photos',
     },
   },

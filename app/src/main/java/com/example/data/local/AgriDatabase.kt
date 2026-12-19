@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
         AcademyDiscussionEntity::class,
         PendingSyncEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AgriDatabase : RoomDatabase() {
@@ -135,6 +135,13 @@ abstract class AgriDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `stored_files` ADD COLUMN `processingStatus` TEXT NOT NULL DEFAULT 'pending'")
+                db.execSQL("ALTER TABLE `stored_files` ADD COLUMN `processingNotes` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AgriDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -142,7 +149,7 @@ abstract class AgriDatabase : RoomDatabase() {
                     AgriDatabase::class.java,
                     "agrismart_local.db"
                 )
-                    .addMigrations(MIGRATION_9_10)
+                    .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(SeedCallback(context.applicationContext))
                     .build()

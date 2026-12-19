@@ -22,7 +22,7 @@ import org.junit.Test
 class AgriCatalogAndAiTest {
     @Test
     fun catalogsContainAllRequestedEntries() {
-        assertEquals(20, CropCatalog.allCrops.size)
+        assertEquals(29, CropCatalog.allCrops.size)
         assertEquals(11, LivestockCatalog.allLivestock.size)
         assertEquals(12, AcademyCatalog.allLessons.size)
         assertTrue(AcademyCatalog.allLessons.all { it.quiz.isNotEmpty() })

@@ -120,12 +120,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'GET') {
     if (req.query.list === '1') {
       const files = await sql`
-        SELECT id, bucket, object_key, file_category, mime_type, size_bytes, created_at
+        SELECT id, bucket, object_key, file_category, mime_type, size_bytes,
+               processing_status, processing_notes, processed_at, created_at
         FROM stored_files
         WHERE user_id = ${auth.userId} AND deleted_at IS NULL
         ORDER BY created_at DESC
         LIMIT 50
-      `;
+      `.catch(() =>
+        sql`
+          SELECT id, bucket, object_key, file_category, mime_type, size_bytes,
+                 'pending'::text AS processing_status, ''::text AS processing_notes, NULL::timestamptz AS processed_at, created_at
+          FROM stored_files
+          WHERE user_id = ${auth.userId} AND deleted_at IS NULL
+          ORDER BY created_at DESC
+          LIMIT 50
+        `
+      );
       const usageRows = await sql`
         SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes, COUNT(*)::int AS file_count
         FROM stored_files

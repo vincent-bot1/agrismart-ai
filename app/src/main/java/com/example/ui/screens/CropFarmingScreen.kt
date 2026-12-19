@@ -43,6 +43,7 @@ import com.example.data.catalog.CropCatalog
 import com.example.data.catalog.CropGuide
 import com.example.data.local.AppLanguage
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.TagPill
@@ -111,7 +112,7 @@ fun CropFarmingScreen(
                     value = query,
                     onValueChange = { query = it },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text(if (isSw) "Tafuta mazao (mfano Mahindi, Nyanya)..." else "Search 20 crops (e.g. Maize, Tomatoes)...") },
+                    placeholder = { Text(AppStringsExtended.get(language).searchCropsHint) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()

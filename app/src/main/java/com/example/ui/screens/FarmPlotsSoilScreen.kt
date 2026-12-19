@@ -63,6 +63,7 @@ import com.example.data.local.IrrigationLogEntity
 import com.example.data.local.SoilTestEntity
 import com.example.data.weather.WeatherUiState
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
@@ -74,6 +75,22 @@ import java.util.Locale
 private val SOIL_TYPE_LIST = listOf("Red Volcanic Loam", "Sandy Loam", "Clay", "Black Cotton", "Alluvial Silt")
 private val FIELD_STATUS_LIST = listOf("Active", "Fallow", "Preparation", "Harvested")
 private val NPK_LEVELS = listOf("Not tested", "Low", "Medium", "Adequate", "High")
+
+internal fun cropFamilyFor(name: String): String {
+    val n = name.trim().lowercase()
+    return when {
+        n.isBlank() -> ""
+        listOf("tomato", "potato", "capsicum", "pepper", "eggplant", "nyanya", "viazi").any { it in n } -> "Solanaceae"
+        listOf("maize", "wheat", "rice", "sorghum", "millet", "mahindi", "ngano").any { it in n } -> "Poaceae"
+        listOf("bean", "groundnut", "pea", "soy", "cowpea", "maharagwe", "njugu").any { it in n } -> "Fabaceae"
+        listOf("cabbage", "kale", "sukuma", "broccoli", "cauliflower").any { it in n } -> "Brassicaceae"
+        listOf("watermelon", "pumpkin", "cucumber", "squash", "melon", "tikiti").any { it in n } -> "Cucurbitaceae"
+        listOf("onion", "garlic", "leek", "vitunguu").any { it in n } -> "Alliaceae"
+        listOf("carrot", "celery", "coriander").any { it in n } -> "Apiaceae"
+        listOf("pixie", "orange", "lemon", "citrus", "lime", "chenza").any { it in n } -> "Rutaceae"
+        else -> ""
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -288,6 +305,25 @@ private fun PlotsAndRotationTab(
                                 )
                                 if (plot.previousCrop.isNotBlank()) {
                                     Text("Previous: ${plot.previousCrop}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val ext = AppStringsExtended.get(profile.language)
+                                    val curFam = cropFamilyFor(plot.currentCrop)
+                                    val prevFam = cropFamilyFor(plot.previousCrop)
+                                    if (curFam.isNotBlank() && prevFam.isNotBlank()) {
+                                        if (curFam == prevFam) {
+                                            TagPill(
+                                                text = "${ext.rotationWarningTitle}: $curFam",
+                                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.testTag("plot_rotation_warning_${plot.id}")
+                                            )
+                                        } else {
+                                            TagPill(
+                                                text = "${ext.rotationGoodLabel}: $prevFam → $curFam",
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
                                 }
                                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                     IconButton(onClick = { onEditPlot(plot) }) {

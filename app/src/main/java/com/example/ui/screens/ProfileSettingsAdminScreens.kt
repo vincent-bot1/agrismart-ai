@@ -66,6 +66,7 @@ import com.example.data.weather.GeoSearchResult
 import com.example.data.weather.GlobalFarmRegions
 import com.example.data.weather.SupportedRegions
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.FarmLocationMap
 import com.example.ui.components.SafetyNoticeCard
@@ -462,14 +463,56 @@ fun MyFarmScreen(
 
             if (storedFiles.isNotEmpty()) {
                 items(storedFiles.take(6), key = { "file_${it.id}_${it.objectKey}" }) { file ->
+                    val ext = AppStringsExtended.get(profile.language)
+                    val statusLabel = when (file.processingStatus.lowercase()) {
+                        "validated" -> ext.photoValidated
+                        "flagged" -> ext.photoFlagged
+                        else -> ext.photoPending
+                    }
+                    val badgeContainer = when (file.processingStatus.lowercase()) {
+                        "validated" -> MaterialTheme.colorScheme.primaryContainer
+                        "flagged" -> MaterialTheme.colorScheme.errorContainer
+                        else -> MaterialTheme.colorScheme.secondaryContainer
+                    }
+                    val badgeContent = when (file.processingStatus.lowercase()) {
+                        "validated" -> MaterialTheme.colorScheme.onPrimaryContainer
+                        "flagged" -> MaterialTheme.colorScheme.onErrorContainer
+                        else -> MaterialTheme.colorScheme.onSecondaryContainer
+                    }
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(file.objectKey.substringAfterLast('/'), style = MaterialTheme.typography.titleSmall)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        file.objectKey.substringAfterLast('/'),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    TagPill(
+                                        text = statusLabel,
+                                        containerColor = badgeContainer,
+                                        contentColor = badgeContent,
+                                        modifier = Modifier.testTag("vault_status_${file.processingStatus.lowercase()}")
+                                    )
+                                }
                                 Text("${file.fileCategory} • ${file.mimeType} • ${file.sizeBytes / 1024L} KB", style = MaterialTheme.typography.bodySmall)
+                                if (file.processingNotes.isNotBlank() && file.processingNotes != "ok") {
+                                    Text(
+                                        file.processingNotes,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (file.processingStatus.equals("flagged", ignoreCase = true)) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
                             }
                             IconButton(onClick = { onDeleteVaultFile(file.bucket, file.objectKey) }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete file")

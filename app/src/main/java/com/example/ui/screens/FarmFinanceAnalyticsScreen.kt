@@ -212,6 +212,56 @@ fun FarmFinanceAnalyticsScreen(
                 }
             }
 
+            val totalExpensesKes = remember(financials) {
+                financials.filter { it.type.equals("EXPENSE", ignoreCase = true) }.sumOf { it.amountKes }
+            }
+            val budgetKes = profile.farmingBudgetKes.coerceAtLeast(0.0)
+            if (budgetKes > 0.0 && totalExpensesKes > 0.0) {
+                val ratio = (totalExpensesKes / budgetKes).toFloat()
+                val pct = (ratio * 100f).toInt()
+                val isOver = ratio >= 1.0f
+                val isCaution = ratio >= 0.75f && !isOver
+                val cardBg = when {
+                    isOver -> MaterialTheme.colorScheme.errorContainer
+                    isCaution -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val titleText = when {
+                    isOver -> ext.budgetOverTitle
+                    isCaution -> ext.budgetCautionTitle
+                    else -> ext.budgetHealthyTitle
+                }
+                val displaySpent = totalExpensesKes * profile.currency.rateFromKes
+                val displayBudget = budgetKes * profile.currency.rateFromKes
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .testTag("finance_budget_alert_card"),
+                    colors = CardDefaults.cardColors(containerColor = cardBg)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(titleText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            TagPill(text = "$pct%")
+                        }
+                        Text(
+                            "${profile.currency.code} ${"%,.0f".format(displaySpent)} / ${"%,.0f".format(displayBudget)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { ratio.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = if (isOver) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             when (selectedTab) {
                 0 -> ExpensesTrackerTab(
                     currency = profile.currency,

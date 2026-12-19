@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless';
-import { parseTriggerDelivery } from '@neon/functions/triggers';
+import { isStorageObjectCreatedTriggerInvocation, parseTriggerDelivery } from '@neon/functions/triggers';
 
 /**
  * Neon Function: crop-photos-processor
@@ -11,14 +11,6 @@ import { parseTriggerDelivery } from '@neon/functions/triggers';
  */
 
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf']);
-const MAX_OBJECT_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB — matches Android presign limit
-
-type DeliveryEnvelope = {
-  type?: string;
-  data?: Record<string, unknown>;
-  ok?: boolean;
-  value?: { type?: string; data?: Record<string, unknown> };
-};
 
 function json(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -57,7 +49,6 @@ export default {
         function: 'crop-photos-processor',
         bucket: 'crop-photos',
         allowedExtensions: Array.from(ALLOWED_EXTENSIONS),
-        maxSizeBytes: MAX_OBJECT_SIZE_BYTES,
       });
     }
 
@@ -65,30 +56,17 @@ export default {
       return json({ ok: false, error: 'Method not allowed' }, 405);
     }
 
-    let envelope: { type?: string; data?: Record<string, unknown> };
-    try {
-      const raw = (await parseTriggerDelivery(request)) as unknown as DeliveryEnvelope;
-      if (raw?.ok === false) {
-        return json({ ok: false, error: 'Invalid trigger delivery.' }, 401);
-      }
-      envelope = raw?.value ? raw.value : raw;
-    } catch {
-      return json({ ok: false, error: 'Unauthorized trigger delivery.' }, 401);
+    const parsed = await parseTriggerDelivery(request);
+    if (!parsed.ok) {
+      return json({ ok: false, error: `Invalid trigger delivery (${parsed.error}).` }, 401);
+    }
+    if (!isStorageObjectCreatedTriggerInvocation(parsed.invocation)) {
+      return json({ ok: false, error: `Unsupported trigger type: ${parsed.invocation.type}` }, 400);
     }
 
-    if (envelope?.type !== 'storage_object_created') {
-      return json({ ok: false, error: `Unsupported trigger type: ${String(envelope?.type || 'unknown')}` }, 400);
-    }
-
-    const data = envelope.data || {};
-    const bucket = String(data.bucket_name || data.bucketName || 'crop-photos').trim();
-    const objectKey = String(data.object_key || data.objectKey || '').trim();
-    const rawSize = Number(data.size_bytes ?? data.sizeBytes ?? data.size ?? 0);
-    const sizeBytes = Number.isFinite(rawSize) && rawSize > 0 ? Math.floor(rawSize) : 0;
-    const rawContentType = String(data.content_type || data.contentType || '').trim();
-
+    const { bucketName: bucket, objectKey } = parsed.invocation.data;
     if (!objectKey) {
-      return json({ ok: false, error: 'Missing object_key in trigger payload.' }, 400);
+      return json({ ok: false, error: 'Missing objectKey in trigger payload.' }, 400);
     }
 
     const issues: string[] = [];
@@ -99,13 +77,10 @@ export default {
     if (!ALLOWED_EXTENSIONS.has(ext)) {
       issues.push(`disallowed_extension:${ext || 'none'}`);
     }
-    if (sizeBytes > MAX_OBJECT_SIZE_BYTES) {
-      issues.push(`oversize:${sizeBytes}`);
-    }
 
     const processingStatus = issues.length === 0 ? 'validated' : 'flagged';
     const processingNotes = issues.length === 0 ? 'ok' : issues.join(', ');
-    const mimeType = rawContentType || inferMimeType(ext);
+    const mimeType = inferMimeType(ext);
 
     const dbUrl = process.env.DATABASE_URL || '';
     if (!dbUrl) {
@@ -118,8 +93,7 @@ export default {
       SET processing_status = ${processingStatus},
           processing_notes = ${processingNotes},
           processed_at = NOW(),
-          mime_type = CASE WHEN COALESCE(mime_type, '') = '' THEN ${mimeType} ELSE mime_type END,
-          size_bytes = CASE WHEN size_bytes = 0 AND ${sizeBytes} > 0 THEN ${sizeBytes} ELSE size_bytes END
+          mime_type = CASE WHEN COALESCE(mime_type, '') = '' THEN ${mimeType} ELSE mime_type END
       WHERE bucket = ${bucket}
         AND object_key = ${objectKey}
         AND deleted_at IS NULL
@@ -140,7 +114,7 @@ export default {
           ${objectKey},
           'crop_photo',
           ${mimeType},
-          ${sizeBytes},
+          0,
           ${processingStatus},
           ${processingNotes},
           NOW()
@@ -150,11 +124,11 @@ export default {
 
     return json({
       ok: true,
+      invocationId: parsed.invocation.invocationId,
       bucket,
       objectKey,
       processingStatus,
       processingNotes,
-      sizeBytes,
       updatedExisting: updated.length > 0,
     });
   },

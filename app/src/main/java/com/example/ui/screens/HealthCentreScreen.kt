@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.LivestockHealthAnalysisResult
 import com.example.data.catalog.CropHealthCategory
+import com.example.data.catalog.PlantTreatmentCatalog
 import com.example.data.local.AppLanguage
 import com.example.data.local.DiseaseReportEntity
 import com.example.data.local.FarmerProfile
@@ -52,10 +53,12 @@ import com.example.data.local.HealthKnowledgeEntity
 import com.example.data.local.LivestockAnimalEntity
 import com.example.data.local.LivestockCareRecordEntity
 import com.example.data.local.LivestockHealthReportEntity
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TagPill
+import com.example.ui.components.TreatmentProtocolCard
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -124,12 +127,17 @@ fun HealthCentreScreen(
     onUpdateLivestockReportFollowUp: (Long, String, String) -> Unit,
     onRequestExpertReview: (targetType: String, localId: Long, remoteId: String) -> Unit,
     onSubmitHealthFeedback: (targetType: String, localId: Long, helpful: Boolean, reportedFailure: Boolean, notes: String) -> Unit,
+    onToggleRemedyCheck: (storageKey: String, checked: Boolean) -> Unit = { _, _ -> },
+    onResetRemedyChecks: (protocolSlug: String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val isSw = profile.language == AppLanguage.SWAHILI
+    val ext = AppStringsExtended.get(profile.language)
     var activeTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
+    var selectedCropFilter by remember { mutableStateOf("All") }
+    var selectedKindFilter by remember { mutableStateOf("All") }
     var showProposeForm by remember { mutableStateOf(false) }
 
     var propKind by remember { mutableStateOf("disease") }
@@ -341,12 +349,43 @@ fun HealthCentreScreen(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            label = { Text("Search crop, symptom, disease, or pest...") },
+                            label = { Text(ext.searchHealthHint) },
                             modifier = Modifier.fillMaxWidth().testTag("health_library_search"),
                             singleLine = true
                         )
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PlantTreatmentCatalog.quickCropFilters.forEach { crop ->
+                                FilterChip(
+                                    selected = selectedCropFilter == crop,
+                                    onClick = { selectedCropFilter = crop },
+                                    label = { Text(crop) },
+                                    modifier = Modifier.testTag("health_crop_filter_${crop.lowercase()}")
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "All" to "All Types",
+                                "Diseases" to ext.diseaseFilterLabel,
+                                "Pests" to ext.pestFilterLabel,
+                                "Organic" to ext.organicControlLabel
+                            ).forEach { (key, lbl) ->
+                                FilterChip(
+                                    selected = selectedKindFilter == key,
+                                    onClick = { selectedKindFilter = key },
+                                    label = { Text(lbl) },
+                                    modifier = Modifier.testTag("health_kind_filter_${key.lowercase()}")
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             FilterChip(selected = selectedCategory == "All", onClick = { selectedCategory = "All" }, label = { Text("All (9)") })
@@ -355,12 +394,47 @@ fun HealthCentreScreen(
                             }
                         }
                     }
+                    val treatmentProtocols = PlantTreatmentCatalog.filterProtocols(
+                        query = searchQuery,
+                        cropFilter = selectedCropFilter,
+                        kindFilter = selectedKindFilter
+                    ).filter { p ->
+                        selectedCategory == "All" || p.category.equals(selectedCategory, ignoreCase = true)
+                    }
+                    if (treatmentProtocols.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = ext.treatmentProtocolTitle,
+                                subtitle = "${treatmentProtocols.size} East African guides • Pixie, Coconut, Pawpaw, Passion, Pyrethrum, Coffee, Tea, Cashew & staples",
+                                trailing = {
+                                    TagPill(
+                                        text = ext.offlineReadyBadge,
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.testTag("health_offline_ready_badge")
+                                    )
+                                }
+                            )
+                            SafetyNoticeCard(text = ext.safetyPpeNote, isWarning = true)
+                        }
+                        items(treatmentProtocols, key = { "treat_${it.slug}" }) { protocol ->
+                            TreatmentProtocolCard(
+                                protocol = protocol,
+                                language = profile.language,
+                                ext = ext,
+                                completedKeys = profile.completedRemedyChecks,
+                                onToggleCheck = onToggleRemedyCheck,
+                                onResetChecklist = onResetRemedyChecks
+                            )
+                        }
+                    }
                     val filtered = healthKnowledge.filter { item ->
                         val catOk = selectedCategory == "All" || item.category.equals(selectedCategory, ignoreCase = true)
+                        val cropOk = selectedCropFilter == "All" || item.affectedCrops.contains(selectedCropFilter, ignoreCase = true)
                         val q = searchQuery.trim().lowercase()
                         val qOk = q.isBlank() || item.title.lowercase().contains(q) ||
                             item.affectedCrops.lowercase().contains(q) || item.visibleSymptoms.lowercase().contains(q)
-                        catOk && qOk
+                        catOk && cropOk && qOk
                     }
                     items(filtered, key = { "kb_${it.id}_${it.slug}" }) { entry ->
                         Card(modifier = Modifier.fillMaxWidth()) {

@@ -26,7 +26,7 @@ data class CropGuide(
 
 object CropCatalog {
     val allCrops: List<CropGuide> by lazy {
-        cropCatalogPart1 + cropCatalogPart2
+        cropCatalogPart1 + cropCatalogPart2 + cropCatalogPart3
     }
 
     fun findById(id: String): CropGuide? = allCrops.firstOrNull { it.id == id }

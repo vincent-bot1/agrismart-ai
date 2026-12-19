@@ -390,6 +390,8 @@ data class StoredFileEntity(
     val mimeType: String = "image/jpeg",
     val sizeBytes: Long = 0L,
     val localUriString: String = "",
+    val processingStatus: String = "pending",
+    val processingNotes: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 

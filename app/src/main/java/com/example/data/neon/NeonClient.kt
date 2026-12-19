@@ -58,7 +58,9 @@ data class StoredFileRemoteDto(
     val objectKey: String,
     val fileCategory: String,
     val mimeType: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val processingStatus: String = "pending",
+    val processingNotes: String = ""
 )
 
 data class AdminUserRowDto(
@@ -732,7 +734,9 @@ class NeonClientService {
                             objectKey = o.optString("object_key"),
                             fileCategory = o.optString("file_category", "crop_photo"),
                             mimeType = o.optString("mime_type", "image/jpeg"),
-                            sizeBytes = o.optLong("size_bytes", 0L)
+                            sizeBytes = o.optLong("size_bytes", 0L),
+                            processingStatus = o.optString("processing_status", "pending").ifBlank { "pending" },
+                            processingNotes = o.optString("processing_notes", "")
                         )
                     }
                     Result.success(list)

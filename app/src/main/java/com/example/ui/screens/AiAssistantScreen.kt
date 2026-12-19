@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +24,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -36,12 +46,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.AiAdvisorSpecialty
@@ -50,9 +62,11 @@ import com.example.data.local.AppLanguage
 import com.example.data.local.FarmerProfile
 import com.example.data.neon.NeonConfig
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.TagPill
+import java.util.Locale
 
 @Composable
 fun AiAssistantScreen(
@@ -67,10 +81,61 @@ fun AiAssistantScreen(
     onClearHistory: () -> Unit,
     onBack: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val s = AppStrings.get(profile.language)
+    val ext = AppStringsExtended.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
     var input by remember { mutableStateOf("") }
+    var voiceHint by remember { mutableStateOf<String?>(null) }
+    var speakingMessageId by remember { mutableStateOf<Long?>(null) }
     val neonConfigured = NeonConfig.isConfigured()
+
+    val ttsLocale = remember(profile.language) {
+        when (profile.language) {
+            AppLanguage.SWAHILI -> Locale("sw", "KE")
+            AppLanguage.FRENCH -> Locale.FRENCH
+            AppLanguage.SPANISH -> Locale("es", "ES")
+            AppLanguage.PORTUGUESE -> Locale("pt", "BR")
+            AppLanguage.ARABIC -> Locale("ar")
+            AppLanguage.HINDI -> Locale("hi", "IN")
+            AppLanguage.ENGLISH -> Locale.ENGLISH
+        }
+    }
+
+    val ttsRef = remember { arrayOfNulls<TextToSpeech>(1) }
+    DisposableEffect(context, ttsLocale) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = ttsLocale
+                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) { speakingMessageId = null }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { speakingMessageId = null }
+                })
+            }
+        }
+        ttsRef[0] = engine
+        onDispose {
+            engine?.stop()
+            engine?.shutdown()
+            ttsRef[0] = null
+        }
+    }
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotEmpty()) {
+                input = if (input.isBlank()) spoken else "$input $spoken"
+                voiceHint = null
+            }
+        }
+    }
 
     val quickPrompts = if (isSw) {
         listOf(
@@ -258,15 +323,40 @@ fun AiAssistantScreen(
                                         )
                                     }
                                     if (!isUser) {
-                                        TextButton(
-                                            onClick = {
-                                                val title = msg.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60) ?: "AI Teacher Note"
-                                                onSaveLesson(title, msg.text)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val isSpeaking = speakingMessageId == msg.id
+                                            TextButton(
+                                                onClick = {
+                                                    val tts = ttsRef[0]
+                                                    if (isSpeaking) {
+                                                        tts?.stop()
+                                                        speakingMessageId = null
+                                                    } else if (tts != null) {
+                                                        tts.language = ttsLocale
+                                                        speakingMessageId = msg.id
+                                                        tts.speak(msg.text.take(1500), TextToSpeech.QUEUE_FLUSH, null, "msg_${msg.id}")
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("ai_tts_button_${msg.id}")
+                                            ) {
+                                                Icon(
+                                                    if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = if (isSpeaking) ext.stopReading else ext.readAloud,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(if (isSpeaking) ext.stopReading else ext.readAloud, style = MaterialTheme.typography.labelSmall)
                                             }
-                                        ) {
-                                            Icon(Icons.Default.BookmarkAdd, contentDescription = "Save to learning library", modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(if (isSw) "Hifadhi" else "Save Lesson", style = MaterialTheme.typography.labelSmall)
+                                            TextButton(
+                                                onClick = {
+                                                    val title = msg.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60) ?: "AI Teacher Note"
+                                                    onSaveLesson(title, msg.text)
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.BookmarkAdd, contentDescription = "Save to learning library", modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(if (isSw) "Hifadhi" else "Save Lesson", style = MaterialTheme.typography.labelSmall)
+                                            }
                                         }
                                     }
                                 }
@@ -307,12 +397,36 @@ fun AiAssistantScreen(
                 }
             }
 
+            if (voiceHint != null) {
+                Text(
+                    voiceHint!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(
+                    onClick = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, ttsLocale.toLanguageTag())
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, ext.voiceInputDesc)
+                        }
+                        runCatching { speechLauncher.launch(intent) }.onFailure {
+                            voiceHint = ext.voiceUnavailable
+                        }
+                    },
+                    modifier = Modifier.testTag("ai_voice_input_button")
+                ) {
+                    Icon(Icons.Default.Mic, contentDescription = ext.voiceInputDesc)
+                }
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
