@@ -1,4 +1,4 @@
--- AgriSmart AI — Neon PostgreSQL Schema (Project: bold-night-95911139, Branch: production)
+-- AgriSmart AI — Neon PostgreSQL Schema (Project: fancy-recipe-13321783, Branch: main / br-polished-wind-aqqwfh34)
 -- Run against your Neon DATABASE_URL after `neon deploy`.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

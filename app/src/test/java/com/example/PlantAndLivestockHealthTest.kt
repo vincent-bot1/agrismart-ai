@@ -64,7 +64,7 @@ class PlantAndLivestockHealthTest {
 
     @Test
     fun plantDoctorFallbackIncludesAll10AssessmentElements() = runTest {
-        val repo = HybridNeonAiRepository()
+        val repo = HybridNeonAiRepository(enableRemote = false)
         val result = repo.analyzeCropPhoto(
             cropName = "Tomatoes",
             symptomNotes = "Yellowing lower leaves with brown spots",
@@ -91,7 +91,7 @@ class PlantAndLivestockHealthTest {
 
     @Test
     fun livestockHealthFallbackEnforcesDisclaimerAndNonPrescription() = runTest {
-        val repo = HybridNeonAiRepository()
+        val repo = HybridNeonAiRepository(enableRemote = false)
         val urgent = repo.analyzeLivestockHealth(
             species = "Dairy Cows",
             animalOrGroupLabel = "Cow #14",

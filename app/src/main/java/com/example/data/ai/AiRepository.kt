@@ -106,7 +106,8 @@ interface AiRepository {
 }
 
 class HybridNeonAiRepository(
-    private val neon: NeonClientService = NeonClientService()
+    private val neon: NeonClientService = NeonClientService(),
+    private val enableRemote: Boolean = true
 ) : AiRepository {
 
     override suspend fun askFarmingAssistant(
@@ -125,7 +126,7 @@ class HybridNeonAiRepository(
         )
         val citations = retrieved.map { it.sourceCitation }.distinct()
 
-        if (NeonConfig.isConfigured()) {
+        if (enableRemote && NeonConfig.isConfigured()) {
             val body = JSONObject().apply {
                 put("question", question)
                 put("language", profile.language.code)
@@ -261,7 +262,7 @@ class HybridNeonAiRepository(
         val conditionsLabel = growingConditions.ifBlank {
             "Soil: ${profile.soilType} • Water: ${profile.waterAvailability} • System: ${profile.farmingSystem}"
         }
-        if (NeonConfig.isConfigured()) {
+        if (enableRemote && NeonConfig.isConfigured()) {
             val body = JSONObject().apply {
                 put("cropName", cropName)
                 put("growthStage", growthStage)
@@ -452,7 +453,7 @@ class HybridNeonAiRepository(
             otherSymptoms
         ).filter { it.isNotBlank() }.joinToString(" | ")
 
-        if (NeonConfig.isConfigured()) {
+        if (enableRemote && NeonConfig.isConfigured()) {
             val body = JSONObject().apply {
                 put("species", species)
                 put("animalOrGroupLabel", animalOrGroupLabel)

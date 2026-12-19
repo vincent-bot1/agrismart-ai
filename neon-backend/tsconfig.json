@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["neon.ts", "api/**/*.ts", "lib/**/*.ts"]
+  "include": ["neon.ts", "api/**/*.ts", "lib/**/*.ts", "functions/**/*.ts"]
 }

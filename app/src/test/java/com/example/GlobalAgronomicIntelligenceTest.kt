@@ -195,7 +195,7 @@ class GlobalAgronomicIntelligenceTest {
             assertEquals(lang, AppLanguage.fromCode(lang.code))
         }
 
-        val repo = HybridNeonAiRepository()
+        val repo = HybridNeonAiRepository(enableRemote = false)
         val frRes = repo.askFarmingAssistant(
             question = "Comment irriguer mes tomates?",
             profile = FarmerProfile(country = "France", region = "Toulouse", language = AppLanguage.FRENCH)

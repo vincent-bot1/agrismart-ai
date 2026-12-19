@@ -7,13 +7,15 @@
     "build": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
-    "neon:init": "npx neon@latest init -y --org-id org-fragrant-fog-32445913 --project-id bold-night-95911139 --branch production --services postgres,auth,ai-gateway,object-storage,functions,realtime",
+    "neon:init": "npx neon@latest init -y --org-id org-fragrant-fog-32445913 --project-id fancy-recipe-13321783 --branch main --services postgres,auth,ai-gateway,object-storage,functions,realtime",
+    "neon:link": "npx neon@latest link --project-id fancy-recipe-13321783 --branch-id br-polished-wind-aqqwfh34",
     "neon:deploy": "npx neon@latest deploy"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.750.0",
     "@aws-sdk/s3-request-presigner": "^3.750.0",
     "@neon/config": "latest",
+    "@neon/functions": "^0.11.0",
     "@neondatabase/serverless": "^0.10.4",
     "drizzle-orm": "^0.38.3"
   },

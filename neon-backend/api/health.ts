@@ -10,8 +10,9 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
   const status = dbHealth.connected ? 200 : 503;
   return res.status(status).json({
     ok: dbHealth.connected,
-    projectId: 'bold-night-95911139',
-    branch: 'production',
+    projectId: 'fancy-recipe-13321783',
+    branch: 'main',
+    branchId: 'br-polished-wind-aqqwfh34',
     environment: dbHealth.environment,
     services: {
       postgres: {

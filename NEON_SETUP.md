@@ -3,8 +3,9 @@
 This project uses **Neon PostgreSQL** (`@neondatabase/serverless` + **Drizzle ORM**), **Better Auth / Neon Auth**, **Google Gemini**, **S3-compatible Object Storage**, and **Vercel Cron Jobs** in `/neon-backend`, paired with offline-first Room & DataStore persistence in the Android app.
 
 - **Neon Organization ID:** `org-fragrant-fog-32445913`
-- **Neon Project ID:** `bold-night-95911139`
-- **Branch:** `production`
+- **Neon Project ID:** `fancy-recipe-13321783` (`AgriSmart-Ai`)
+- **Branch:** `main` (`br-polished-wind-aqqwfh34`)
+- **Data API JWKS URL:** `https://ep-still-butterfly-aqyieupj.neonauth.c-8.us-east-1.aws.neon.tech/neondb/auth/.well-known/jwks.json`
 
 ## 1. Environment Variables (Server-Side Only — `/neon-backend` & Vercel)
 Configure these in Vercel (**Project Settings → Environment Variables**) for `Development`, `Preview`, and `Production` environments:
@@ -34,6 +35,7 @@ psql "$DATABASE_URL_UNPOOLED" -f migrations/004_plant_livestock_health.sql
 psql "$DATABASE_URL_UNPOOLED" -f migrations/005_smart_farm_management.sql
 psql "$DATABASE_URL_UNPOOLED" -f migrations/006_agrismart_marketplace.sql
 psql "$DATABASE_URL_UNPOOLED" -f migrations/007_agrismart_learning_academy.sql
+psql "$DATABASE_URL_UNPOOLED" -f migrations/008_neon_functions_metadata.sql
 # Or inspect/push schema with Drizzle Kit:
 npm run db:push
 ```
@@ -48,12 +50,12 @@ vercel --prod
 > **Vercel GitHub Deployment Note:** If deploying directly from GitHub in the Vercel Dashboard, set **Project Settings → Build and Deployment → Root Directory** to `neon-backend`. Otherwise Vercel will build from the Android repository root `/` and return `404 NOT_FOUND` on all routes.
 
 ## 3. Backup, Recovery & Branching Strategy (Neon)
-- **Point-in-Time Recovery (PITR):** Neon continuously retains WAL history on the `production` branch. To inspect data before an accidental delete/update without touching production, create an instant copy-on-write recovery branch targeting a timestamp:
+- **Point-in-Time Recovery (PITR):** Neon continuously retains WAL history on the `main` branch. To inspect data before an accidental delete/update without touching production, create an instant copy-on-write recovery branch targeting a timestamp:
   ```bash
-  npx neon@latest branches create --project-id bold-night-95911139 --parent production --name recovery/check-pitr
+  npx neon@latest branches create --project-id fancy-recipe-13321783 --parent main --name recovery/check-pitr
   ```
 - **Preview Isolation:** Pull requests automatically spin up isolated Neon preview branches via `/.github/workflows/neon-preview-branches.yml`, keeping development and production databases strictly separated.
-- **Zero-Downtime Restores:** Validate schema changes on a preview branch before applying to `production`.
+- **Zero-Downtime Restores:** Validate schema changes on a preview branch before applying to `main`.
 
 ## 4. Autonomous Vercel Cron Jobs
 `vercel.json` schedules a Vercel Hobby-compatible daily cron (`0 5 * * *` -> `/api/cron?job=all`), which runs:
@@ -62,9 +64,22 @@ vercel --prod
 - **`monthly`** tasks once per month (30-day farm financial P&L summaries; idempotently skipped on other days).
 *(On Vercel Pro plans, `/api/cron?job=weather` can additionally be scheduled every 6 hours.)*
 
-## 5. Connect the Android App via AI Studio Secrets
+## 5. Neon Functions & Triggers (`neon-backend/neon.ts`)
+Two Neon Functions are declared in `neon-backend/neon.ts` using `parseTriggerDelivery` from `@neon/functions/triggers`:
+- **`farm-alerts-scheduler`** (`schedule` trigger, `0 */6 * * *`) — checks Open-Meteo hazards, overdue farm tasks, and upcoming livestock vaccinations, logging idempotently into `cron_job_runs`.
+- **`crop-photos-processor`** (`storage_object_created` trigger on bucket `crop-photos`) — validates uploaded crop photo metadata/paths and updates `stored_files.processing_status`.
+
+Deploy locally after signing in with `neon login`:
+```bash
+cd neon-backend
+npm install
+npx neon@latest link --project-id fancy-recipe-13321783 --branch-id br-polished-wind-aqqwfh34
+npx neon@latest deploy --env .env.local
+```
+
+## 6. Connect the Android App via AI Studio Secrets
 In the **Secrets panel in AI Studio**, set:
 - `NEON_API_BASE_URL` = `https://agrismart-ai-three.vercel.app`
 - `NEON_AUTH_URL` = `https://ep-still-butterfly-aqyieupj.neonauth.c-8.us-east-1.aws.neon.tech/neondb/auth`
-- `NEON_PROJECT_ID` = `bold-night-95911139`
-- `NEON_BRANCH` = `production`
+- `NEON_PROJECT_ID` = `fancy-recipe-13321783`
+- `NEON_BRANCH` = `main`

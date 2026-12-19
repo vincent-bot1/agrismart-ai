@@ -171,12 +171,12 @@ class AgriCatalogAndAiTest {
 
     @Test
     fun hybridAiFallbackProvidesStructuredBilingualTeacherAndDiseaseContext() = runTest {
-        assertFalse(NeonConfig.isConfigured())
-        assertFalse(NeonConfig.isAuthConfigured())
+        assertTrue(NeonConfig.isConfigured())
+        assertTrue(NeonConfig.isAuthConfigured())
         assertEquals("org-fragrant-fog-32445913", NeonConfig.orgId)
-        assertEquals("bold-night-95911139", NeonConfig.projectId)
-        assertEquals("production", NeonConfig.branch)
-        val repo = HybridNeonAiRepository()
+        assertEquals("fancy-recipe-13321783", NeonConfig.projectId)
+        assertEquals("main", NeonConfig.branch)
+        val repo = HybridNeonAiRepository(enableRemote = false)
         val enRes = repo.askFarmingAssistant(
             "How do I start growing tomatoes?",
             FarmerProfile(region = "Nakuru", townLocation = "Njoro", language = AppLanguage.ENGLISH)
@@ -254,7 +254,7 @@ class AgriCatalogAndAiTest {
     @Test
     fun all8SpecializedAdvisorsAndProductionEntitiesWork() = runTest {
         assertEquals(8, com.example.data.ai.AiAdvisorSpecialty.entries.size)
-        val repo = HybridNeonAiRepository()
+        val repo = HybridNeonAiRepository(enableRemote = false)
         val herd = com.example.data.local.FarmLivestockEntity(
             species = "Dairy Cattle",
             herdName = "Friesian Shed A",

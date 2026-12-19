@@ -15,8 +15,8 @@ object NeonConfig {
     val apiBaseUrl: String = BuildConfig.NEON_API_BASE_URL.trim().trimEnd('/')
     val authUrl: String = BuildConfig.NEON_AUTH_URL.trim().trimEnd('/')
     val orgId: String = BuildConfig.NEON_ORG_ID.trim().ifBlank { "org-fragrant-fog-32445913" }
-    val projectId: String = BuildConfig.NEON_PROJECT_ID.trim().ifBlank { "bold-night-95911139" }
-    val branch: String = BuildConfig.NEON_BRANCH.trim().ifBlank { "production" }
+    val projectId: String = BuildConfig.NEON_PROJECT_ID.trim().ifBlank { "fancy-recipe-13321783" }
+    val branch: String = BuildConfig.NEON_BRANCH.trim().ifBlank { "main" }
 
     fun isConfigured(): Boolean {
         return apiBaseUrl.startsWith("https://") &&
