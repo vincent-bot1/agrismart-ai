@@ -14,6 +14,7 @@ import com.example.data.neon.NeonAuthResult
 import com.example.data.neon.NeonClientService
 import com.example.data.neon.NeonConfig
 import com.example.data.catalog.CropRecommendation
+import com.example.data.catalog.HarvestListingDraft
 import com.example.data.catalog.HealthKnowledgeCatalog
 import com.example.data.catalog.LearningAcademyCatalog
 import com.example.data.catalog.LearningAcademyCourses
@@ -22,6 +23,8 @@ import com.example.data.catalog.PlantingCalendarPlan
 import com.example.data.catalog.QuizGradingResult
 import com.example.data.catalog.QuizQuestionFeedback
 import com.example.data.catalog.RecommendationInput
+import com.example.data.catalog.WorkflowLinker
+import com.example.data.sync.OfflineSyncManager
 import com.example.data.local.AcademyCertificateEntity
 import com.example.data.local.AcademyCourseRecordEntity
 import com.example.data.local.AcademyDiscussionEntity
@@ -66,6 +69,7 @@ import com.example.data.local.MarketplaceInquiryEntity
 import com.example.data.local.MarketplaceListingEntity
 import com.example.data.local.MarketplaceOrderEntity
 import com.example.data.local.MarketplaceProfileEntity
+import com.example.data.local.PendingSyncEntity
 import com.example.data.local.SavedLessonEntity
 import com.example.data.local.SavedPlantingPlanEntity
 import com.example.data.local.SoilTestEntity
@@ -273,6 +277,22 @@ class AgriViewModel @JvmOverloads constructor(
     val academyCourses: StateFlow<List<AcademyCourseRecordEntity>> = db.academyCourseRecordDao().observeAll().stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
+
+    val pendingSyncOps: StateFlow<List<PendingSyncEntity>> = db.pendingSyncDao().observeAll().stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    private val _isFlushingSyncQueue = MutableStateFlow(false)
+    val isFlushingSyncQueue: StateFlow<Boolean> = _isFlushingSyncQueue.asStateFlow()
+
+    private val _marketplaceBrowseQueryPrefill = MutableStateFlow<String?>(null)
+    val marketplaceBrowseQueryPrefill: StateFlow<String?> = _marketplaceBrowseQueryPrefill.asStateFlow()
+
+    private val _harvestListingDraftPrefill = MutableStateFlow<HarvestListingDraft?>(null)
+    val harvestListingDraftPrefill: StateFlow<HarvestListingDraft?> = _harvestListingDraftPrefill.asStateFlow()
+
+    private val _academyCourseIdPrefill = MutableStateFlow<String?>(null)
+    val academyCourseIdPrefill: StateFlow<String?> = _academyCourseIdPrefill.asStateFlow()
 
     val academyEnrollments: StateFlow<List<AcademyEnrollmentEntity>> = db.academyEnrollmentDao().observeAll().stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
@@ -627,7 +647,7 @@ class AgriViewModel @JvmOverloads constructor(
 
     private suspend fun syncProfileInternal(userId: String, sessionToken: String, email: String): Result<Unit> {
         val p = profile.value
-        return neonClient.upsertProfileDocument(
+        val result = neonClient.upsertProfileDocument(
             userId = userId,
             sessionToken = sessionToken,
             fullName = p.fullName,
@@ -647,6 +667,33 @@ class AgriViewModel @JvmOverloads constructor(
             interests = p.interests,
             aiConsent = p.aiFarmContextConsent
         )
+        if (result.isFailure && NeonConfig.isConfigured() && sessionToken.isNotBlank() && userId.isNotBlank()) {
+            val profilePayload = JSONObject().apply {
+                put("user_id", userId)
+                put("full_name", p.fullName)
+                put("email", email.ifBlank { p.email })
+                put("country", p.country)
+                put("county", p.region)
+                put("town_location", p.townLocation)
+                put("farm_size_acres", p.farmSizeAcres)
+                put("soil_type", p.soilType)
+                put("water_availability", p.waterAvailability)
+                put("farming_budget_kes", p.farmingBudgetKes)
+                put("preferred_language", p.language.code)
+                put("experience_level", p.experienceLevel)
+                put("ai_farm_context_consent", p.aiFarmContextConsent)
+            }
+            OfflineSyncManager.enqueue(
+                dao = db.pendingSyncDao(),
+                idempotencyKey = "profile_${userId}",
+                endpoint = OfflineSyncManager.ENDPOINT_PROFILE,
+                action = "upsert_profile",
+                label = "Sync farm profile",
+                payload = profilePayload,
+                lastError = result.exceptionOrNull()?.message ?: "Network error"
+            )
+        }
+        return result
     }
 
     private suspend fun pullCloudDataInternal(userId: String, sessionToken: String): String {
@@ -2392,7 +2439,18 @@ class AgriViewModel @JvmOverloads constructor(
         val p = profile.value
         if (!NeonConfig.isConfigured() || p.neonUserId.isBlank() || p.neonSessionToken.isBlank()) return
         val payload = JSONObject().apply(buildPayload)
-        neonClient.postFarmManagementEntity(entity, p.neonSessionToken, payload)
+        val res = neonClient.postFarmManagementEntity(entity, p.neonSessionToken, payload)
+        if (res.isFailure) {
+            OfflineSyncManager.enqueue(
+                dao = db.pendingSyncDao(),
+                idempotencyKey = "farm_${entity}_${java.util.UUID.randomUUID()}",
+                endpoint = OfflineSyncManager.ENDPOINT_FARM_MANAGEMENT,
+                action = entity,
+                label = "Farm record: ${entity.replace('_', ' ')}",
+                payload = JSONObject(payload.toString()).put("entity", entity),
+                lastError = res.exceptionOrNull()?.message ?: "Offline"
+            )
+        }
     }
 
     // Market Prices
@@ -2927,7 +2985,18 @@ class AgriViewModel @JvmOverloads constructor(
             return
         }
         val payload = JSONObject().apply { buildPayload(p.neonUserId) }
-        neonClient.createDocument(collectionId, p.neonSessionToken, payload)
+        val res = neonClient.createDocument(collectionId, p.neonSessionToken, payload)
+        if (res.isFailure) {
+            OfflineSyncManager.enqueue(
+                dao = db.pendingSyncDao(),
+                idempotencyKey = "create_${collectionId}_${java.util.UUID.randomUUID()}",
+                endpoint = OfflineSyncManager.ENDPOINT_DATA_CREATE,
+                action = collectionId,
+                label = "Save ${collectionId.replace('_', ' ')}",
+                payload = OfflineSyncManager.buildTablePayload(collectionId, payload),
+                lastError = res.exceptionOrNull()?.message ?: "Offline"
+            )
+        }
     }
 
     private suspend fun patchRowIfAuthenticated(
@@ -2939,7 +3008,18 @@ class AgriViewModel @JvmOverloads constructor(
             return
         }
         val payload = JSONObject().apply(buildPayload)
-        neonClient.patchDocument(collectionId, p.neonSessionToken, payload)
+        val res = neonClient.patchDocument(collectionId, p.neonSessionToken, payload)
+        if (res.isFailure) {
+            OfflineSyncManager.enqueue(
+                dao = db.pendingSyncDao(),
+                idempotencyKey = "patch_${collectionId}_${java.util.UUID.randomUUID()}",
+                endpoint = OfflineSyncManager.ENDPOINT_DATA_PATCH,
+                action = collectionId,
+                label = "Update ${collectionId.replace('_', ' ')}",
+                payload = OfflineSyncManager.buildTablePayload(collectionId, payload),
+                lastError = res.exceptionOrNull()?.message ?: "Offline"
+            )
+        }
     }
 
     private suspend fun deleteRowIfAuthenticated(
@@ -3283,31 +3363,41 @@ class AgriViewModel @JvmOverloads constructor(
             }
             var remoteId = ""
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
-                neonClient.postMarketplace(
-                    p.neonSessionToken,
-                    JSONObject().apply {
-                        put("action", "create_listing")
-                        put("sellerDisplayName", sellerName)
-                        put("listingType", listingType)
-                        put("title", title.trim())
-                        put("category", category)
-                        put("description", description.trim())
-                        put("availableQuantity", quantity)
-                        put("unit", unit)
-                        put("askingPrice", askingPrice)
-                        put("currency", currency)
-                        put("country", country.trim())
-                        put("region", region.trim())
-                        put("collectionDeliveryLocation", collectionLocation.trim())
-                        put("harvestDate", harvestDate.trim())
-                        put("qualityGrade", safeGrade)
-                        put("availabilityStatus", "Available")
-                        put("contactPreference", contactPreference)
-                        if (uploadedKey.isNotBlank()) put("imageObjectKey", uploadedKey)
-                    }
-                ).onSuccess { res ->
-                    remoteId = res.optJSONObject("listing")?.optString("id").orEmpty()
+                val listingPayload = JSONObject().apply {
+                    put("action", "create_listing")
+                    put("sellerDisplayName", sellerName)
+                    put("listingType", listingType)
+                    put("title", title.trim())
+                    put("category", category)
+                    put("description", description.trim())
+                    put("availableQuantity", quantity)
+                    put("unit", unit)
+                    put("askingPrice", askingPrice)
+                    put("currency", currency)
+                    put("country", country.trim())
+                    put("region", region.trim())
+                    put("collectionDeliveryLocation", collectionLocation.trim())
+                    put("harvestDate", harvestDate.trim())
+                    put("qualityGrade", safeGrade)
+                    put("availabilityStatus", "Available")
+                    put("contactPreference", contactPreference)
+                    if (uploadedKey.isNotBlank()) put("imageObjectKey", uploadedKey)
                 }
+                neonClient.postMarketplace(p.neonSessionToken, listingPayload)
+                    .onSuccess { res ->
+                        remoteId = res.optJSONObject("listing")?.optString("id").orEmpty()
+                    }
+                    .onFailure { err ->
+                        OfflineSyncManager.enqueue(
+                            dao = db.pendingSyncDao(),
+                            idempotencyKey = "mkt_listing_${java.util.UUID.randomUUID()}",
+                            endpoint = OfflineSyncManager.ENDPOINT_MARKETPLACE,
+                            action = "create_listing",
+                            label = "Marketplace listing: ${title.trim().take(36)}",
+                            payload = listingPayload,
+                            lastError = err.message ?: "Offline"
+                        )
+                    }
             }
             db.marketplaceListingDao().insert(
                 MarketplaceListingEntity(
@@ -4023,10 +4113,18 @@ class AgriViewModel @JvmOverloads constructor(
             }
             val p = profile.value
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank() && isUuidLike(courseId)) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject().put("action", "enroll").put("courseId", courseId)
-                )
+                val payload = JSONObject().put("action", "enroll").put("courseId", courseId)
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "enroll_$courseId",
+                        endpoint = "academy",
+                        action = "enroll",
+                        label = "Enroll: $courseTitle",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
             _snackbarMessage.value = "Enrolled in $courseTitle"
         }
@@ -4083,15 +4181,23 @@ class AgriViewModel @JvmOverloads constructor(
 
             val p = profile.value
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank() && isUuidLike(courseId) && isUuidLike(lessonId)) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject()
-                        .put("action", "lesson_progress")
-                        .put("courseId", courseId)
-                        .put("lessonId", lessonId)
-                        .put("completed", true)
-                        .put("timeSpentSeconds", addMinutes * 60)
-                )
+                val payload = JSONObject()
+                    .put("action", "lesson_progress")
+                    .put("courseId", courseId)
+                    .put("lessonId", lessonId)
+                    .put("completed", true)
+                    .put("timeSpentSeconds", addMinutes * 60)
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "lesson_${courseId}_$lessonId",
+                        endpoint = "academy",
+                        action = "lesson_progress",
+                        label = "Lesson Complete: $courseTitle",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
             _snackbarMessage.value = "Lesson marked complete ($pct%)"
         }
@@ -4339,15 +4445,23 @@ class AgriViewModel @JvmOverloads constructor(
             )
             val p = profile.value
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject()
-                        .put("action", "save_custom_path")
-                        .put("title", title.trim())
-                        .put("targetLevel", targetLevel)
-                        .put("interestTag", interestTag)
-                        .put("courseIds", JSONArray(courseIds))
-                )
+                val payload = JSONObject()
+                    .put("action", "save_custom_path")
+                    .put("title", title.trim())
+                    .put("targetLevel", targetLevel)
+                    .put("interestTag", interestTag)
+                    .put("courseIds", JSONArray(courseIds))
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "path_$slug",
+                        endpoint = "academy",
+                        action = "save_custom_path",
+                        label = "Learning Path: ${title.trim()}",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
             _snackbarMessage.value = "Saved custom learning path: ${title.trim()}"
         }
@@ -4400,15 +4514,23 @@ class AgriViewModel @JvmOverloads constructor(
                 )
             )
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject()
-                        .put("action", "create_discussion")
-                        .put("courseId", courseId.takeIf { isUuidLike(it) } ?: "")
-                        .put("groupName", groupName)
-                        .put("title", title.trim())
-                        .put("body", body.trim())
-                )
+                val payload = JSONObject()
+                    .put("action", "create_discussion")
+                    .put("courseId", courseId.takeIf { isUuidLike(it) } ?: "")
+                    .put("groupName", groupName)
+                    .put("title", title.trim())
+                    .put("body", body.trim())
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "disc_${courseId}_${title.trim().hashCode()}",
+                        endpoint = "academy",
+                        action = "create_discussion",
+                        label = "Discussion: ${title.trim()}",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
             _snackbarMessage.value = "Discussion posted to community learning."
         }
@@ -4427,13 +4549,21 @@ class AgriViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             db.academyDiscussionDao().update(discussion.copy(repliesText = updatedReplies))
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank() && discussion.remoteId.isNotBlank()) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject()
-                        .put("action", "add_comment")
-                        .put("discussionId", discussion.remoteId)
-                        .put("body", replyText.trim())
-                )
+                val payload = JSONObject()
+                    .put("action", "add_comment")
+                    .put("discussionId", discussion.remoteId)
+                    .put("body", replyText.trim())
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "reply_${discussion.remoteId}_${replyText.trim().hashCode()}",
+                        endpoint = "academy",
+                        action = "add_comment",
+                        label = "Reply: ${discussion.title}",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
         }
     }
@@ -4449,14 +4579,22 @@ class AgriViewModel @JvmOverloads constructor(
             db.academyDiscussionDao().update(discussion.copy(reportCount = discussion.reportCount + 1))
             val p = profile.value
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank() && discussion.remoteId.isNotBlank()) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject()
-                        .put("action", "report_content")
-                        .put("targetType", "discussion")
-                        .put("targetId", discussion.remoteId)
-                        .put("reason", reason.ifBlank { "Needs review" })
-                )
+                val payload = JSONObject()
+                    .put("action", "report_content")
+                    .put("targetType", "discussion")
+                    .put("targetId", discussion.remoteId)
+                    .put("reason", reason.ifBlank { "Needs review" })
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "report_${discussion.remoteId}",
+                        endpoint = "academy",
+                        action = "report_content",
+                        label = "Report: ${discussion.title}",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
             _snackbarMessage.value = "Reported for moderator review."
         }
@@ -4467,13 +4605,21 @@ class AgriViewModel @JvmOverloads constructor(
             prefsRepo.setAcademyNotificationPrefs(remindersEnabled, newCoursesEnabled)
             val p = profile.value
             if (NeonConfig.isConfigured() && p.neonSessionToken.isNotBlank()) {
-                neonClient.postAcademy(
-                    p.neonSessionToken,
-                    JSONObject()
-                        .put("action", "update_notification_prefs")
-                        .put("academyRemindersEnabled", remindersEnabled)
-                        .put("academyNewCoursesEnabled", newCoursesEnabled)
-                )
+                val payload = JSONObject()
+                    .put("action", "update_notification_prefs")
+                    .put("academyRemindersEnabled", remindersEnabled)
+                    .put("academyNewCoursesEnabled", newCoursesEnabled)
+                neonClient.postAcademy(p.neonSessionToken, payload).onFailure { err ->
+                    OfflineSyncManager.enqueue(
+                        dao = db.pendingSyncDao(),
+                        idempotencyKey = "academy_notif_prefs",
+                        endpoint = "academy",
+                        action = "update_notification_prefs",
+                        label = "Academy notification prefs",
+                        payload = payload,
+                        lastError = err.message ?: "Queued offline"
+                    )
+                }
             }
             _snackbarMessage.value = "Academy notification preferences updated."
         }
@@ -4650,7 +4796,93 @@ class AgriViewModel @JvmOverloads constructor(
         }
     }
 
+    fun flushPendingSyncQueue(force: Boolean = true) {
+        if (_isFlushingSyncQueue.value) return
+        val p = profile.value
+        viewModelScope.launch {
+            if (!NeonConfig.isConfigured() || p.neonSessionToken.isBlank()) {
+                _snackbarMessage.value = "Offline mode active — sign in with Neon backend configured to sync queued changes."
+                return@launch
+            }
+            _isFlushingSyncQueue.value = true
+            val res = OfflineSyncManager.flush(
+                dao = db.pendingSyncDao(),
+                neonClient = neonClient,
+                sessionToken = p.neonSessionToken,
+                force = force
+            )
+            _isFlushingSyncQueue.value = false
+            _snackbarMessage.value = when {
+                res.synced > 0 && res.conflicts == 0 && res.failed == 0 ->
+                    "Synced ${res.synced} queued change(s) to cloud."
+                res.conflicts > 0 ->
+                    "Synced ${res.synced}, ${res.conflicts} conflict(s) need review, ${res.failed} failed."
+                res.failed > 0 ->
+                    "${res.failed} sync item(s) still failed; will retry later."
+                res.skippedBackoff > 0 ->
+                    "${res.skippedBackoff} item(s) waiting for retry backoff."
+                else -> "Offline sync queue is clear."
+            }
+        }
+    }
+
+    fun discardSyncOp(idempotencyKey: String) {
+        viewModelScope.launch {
+            db.pendingSyncDao().deleteByKey(idempotencyKey)
+            _snackbarMessage.value = "Removed queued sync item."
+        }
+    }
+
+    fun resolveSyncConflictAcceptServer(idempotencyKey: String) {
+        viewModelScope.launch {
+            db.pendingSyncDao().deleteByKey(idempotencyKey)
+            syncAcademyData()
+            _snackbarMessage.value = "Conflict resolved using latest server state."
+        }
+    }
+
+    fun openMarketplaceWithQuery(query: String) {
+        _marketplaceBrowseQueryPrefill.value = query
+        _harvestListingDraftPrefill.value = null
+    }
+
+    fun prepareListingFromHarvest(harvest: CropHarvestEntity) {
+        _harvestListingDraftPrefill.value = WorkflowLinker.buildHarvestListingDraft(harvest)
+        _marketplaceBrowseQueryPrefill.value = null
+    }
+
+    fun clearMarketplacePrefills() {
+        _marketplaceBrowseQueryPrefill.value = null
+        _harvestListingDraftPrefill.value = null
+    }
+
+    fun addQuickDiseaseFollowUpTask(cropName: String, title: String, category: String) {
+        addFarmActivity(
+            cropName = cropName.ifBlank { "General Plot" },
+            title = title,
+            category = category.ifBlank { "Scouting" },
+            daysFromNow = 1,
+            reminderEnabled = true
+        )
+        _snackbarMessage.value = "Added follow-up task to Farm Planner: $title"
+    }
+
+    fun openAcademyCourse(courseId: String) {
+        _academyCourseIdPrefill.value = courseId.takeIf { it.isNotBlank() }
+    }
+
+    fun clearAcademyCoursePrefill() {
+        _academyCourseIdPrefill.value = null
+    }
+
+    fun togglePinnedModule(route: String) {
+        val current = profile.value.pinnedModules
+        val updated = if (route in current) current - route else current + route
+        viewModelScope.launch {
+            prefsRepo.setPinnedModules(updated)
+        }
+    }
+
     private fun isUuidLike(value: String): Boolean =
         Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(value)
 }
-

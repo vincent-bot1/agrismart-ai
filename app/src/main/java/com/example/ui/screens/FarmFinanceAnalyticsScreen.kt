@@ -20,10 +20,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.catalog.FarmAnalyticsEngine
 import com.example.data.catalog.FarmManagementCatalog
+import com.example.data.export.FarmRecordExporter
 import com.example.data.local.AppLanguage
 import com.example.data.local.CropHarvestEntity
 import com.example.data.local.CurrencyOption
@@ -70,6 +76,7 @@ import com.example.data.local.FarmLocationEntity
 import com.example.data.local.FarmPlotEntity
 import com.example.data.local.FarmerProfile
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
@@ -110,9 +117,12 @@ fun FarmFinanceAnalyticsScreen(
     onAddFarmAsset: (FarmAssetEntity) -> Unit,
     onLogAssetMaintenance: (FarmAssetEntity, String, Double, String, Int?, String) -> Unit,
     onDeleteFarmAsset: (Long) -> Unit,
+    onListHarvestOnMarketplace: (CropHarvestEntity) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val s = AppStrings.get(profile.language)
+    val ext = AppStringsExtended.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
     var selectedTab by remember { mutableIntStateOf(0) }
     var showExpenseDialog by remember { mutableStateOf(false) }
@@ -155,6 +165,53 @@ fun FarmFinanceAnalyticsScreen(
                 Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(if (isSw) "Mavuno & Mali" else "Harvest & Assets", maxLines = 1) }, modifier = Modifier.testTag("tab_harvest_assets"))
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val csv = FarmRecordExporter.buildFinancialsCsv(
+                            farmName = profile.farmName,
+                            currency = profile.currency,
+                            financials = financials,
+                            incomeSales = incomeSales
+                        )
+                        FarmRecordExporter.writeCsvFile(context, "agrismart_pnl", csv).onSuccess { file ->
+                            FarmRecordExporter.shareFile(context, file, "text/csv", ext.exportCsv)
+                        }
+                    },
+                    modifier = Modifier.testTag("export_finance_csv_btn")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(ext.exportCsv, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        FarmRecordExporter.exportFarmSummaryPdf(
+                            context = context,
+                            farmName = profile.farmName,
+                            region = profile.region,
+                            currency = profile.currency,
+                            financials = financials,
+                            incomeSales = incomeSales,
+                            harvests = harvests
+                        ).onSuccess { file ->
+                            FarmRecordExporter.shareFile(context, file, "application/pdf", ext.exportPdfReport)
+                        }
+                    },
+                    modifier = Modifier.testTag("export_finance_pdf_btn")
+                ) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(ext.exportPdfReport, maxLines = 1)
+                }
+            }
+
             when (selectedTab) {
                 0 -> ExpensesTrackerTab(
                     currency = profile.currency,
@@ -191,7 +248,9 @@ fun FarmFinanceAnalyticsScreen(
                     onDeleteCropHarvest = onDeleteCropHarvest,
                     onAddFarmAsset = onAddFarmAsset,
                     onLogAssetMaintenance = onLogAssetMaintenance,
-                    onDeleteFarmAsset = onDeleteFarmAsset
+                    onDeleteFarmAsset = onDeleteFarmAsset,
+                    language = profile.language,
+                    onListHarvestOnMarketplace = onListHarvestOnMarketplace
                 )
             }
         }

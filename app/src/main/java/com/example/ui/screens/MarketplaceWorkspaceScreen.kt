@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.catalog.HarvestListingDraft
 import com.example.data.catalog.MarketplaceCatalog
 import com.example.data.local.CurrencyOption
 import com.example.data.local.FarmerProfile
@@ -91,7 +92,9 @@ fun MarketplaceWorkspaceSection(
         country: String, region: String, currency: String, unit: String,
         contactPref: String, phone: String, email: String, sharePublic: Boolean, bio: String
     ) -> Unit,
-    onAskAiListing: (String) -> Unit
+    onAskAiListing: (String) -> Unit,
+    initialListingDraft: HarvestListingDraft? = null,
+    onClearListingDraft: () -> Unit = {}
 ) {
     when (mode) {
         "My Listings" -> MyListingsView(
@@ -101,7 +104,9 @@ fun MarketplaceWorkspaceSection(
             onTogglePause = onTogglePauseListing,
             onRenew = onRenewListing,
             onDelete = onDeleteListing,
-            onAskAiListing = onAskAiListing
+            onAskAiListing = onAskAiListing,
+            initialDraft = initialListingDraft,
+            onClearDraft = onClearListingDraft
         )
         "My Inquiries" -> MyInquiriesView(
             profile = profile,
@@ -139,9 +144,11 @@ private fun MyListingsView(
     onTogglePause: (MarketplaceListingEntity) -> Unit,
     onRenew: (MarketplaceListingEntity) -> Unit,
     onDelete: (MarketplaceListingEntity) -> Unit,
-    onAskAiListing: (String) -> Unit
+    onAskAiListing: (String) -> Unit,
+    initialDraft: HarvestListingDraft? = null,
+    onClearDraft: () -> Unit = {}
 ) {
-    var showCreate by remember { mutableStateOf(false) }
+    var showCreate by remember(initialDraft) { mutableStateOf(initialDraft != null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -191,11 +198,16 @@ private fun MyListingsView(
     if (showCreate) {
         CreateListingDialog(
             profile = profile,
-            onDismiss = { showCreate = false },
+            initialDraft = initialDraft,
+            onDismiss = {
+                showCreate = false
+                onClearDraft()
+            },
             onAskAi = onAskAiListing,
             onCreate = { type, title, cat, desc, qty, unit, price, curr, ctry, reg, loc, date, grade, contactPref, bytes, mime, uri ->
                 onCreateListing(type, title, cat, desc, qty, unit, price, curr, ctry, reg, loc, date, grade, contactPref, bytes, mime, uri)
                 showCreate = false
+                onClearDraft()
             }
         )
     }
@@ -204,24 +216,25 @@ private fun MyListingsView(
 @Composable
 private fun CreateListingDialog(
     profile: FarmerProfile,
+    initialDraft: HarvestListingDraft? = null,
     onDismiss: () -> Unit,
     onAskAi: (String) -> Unit,
     onCreate: (String, String, String, String, Double, String, Double, String, String, String, String, String, String, String, ByteArray?, String, String) -> Unit
 ) {
     val context = LocalContext.current
     var listingType by remember { mutableStateOf("produce") }
-    var title by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Maize") }
-    var description by remember { mutableStateOf("") }
-    var qtyText by remember { mutableStateOf("100") }
-    var unit by remember { mutableStateOf("kg") }
+    var title by remember(initialDraft) { mutableStateOf(initialDraft?.title ?: "") }
+    var category by remember(initialDraft) { mutableStateOf(initialDraft?.category ?: "Maize") }
+    var description by remember(initialDraft) { mutableStateOf(initialDraft?.description ?: "") }
+    var qtyText by remember(initialDraft) { mutableStateOf(initialDraft?.quantity?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "100") }
+    var unit by remember(initialDraft) { mutableStateOf(initialDraft?.unit ?: "kg") }
     var priceText by remember { mutableStateOf("") }
     var currency by remember { mutableStateOf(profile.currency.code) }
     var country by remember { mutableStateOf(profile.country) }
     var region by remember { mutableStateOf(profile.region) }
     var collectionLoc by remember { mutableStateOf(profile.townLocation) }
-    var harvestDate by remember { mutableStateOf("") }
-    var qualityGrade by remember { mutableStateOf("Grade A") }
+    var harvestDate by remember(initialDraft) { mutableStateOf(initialDraft?.harvestDateLabel ?: "") }
+    var qualityGrade by remember(initialDraft) { mutableStateOf(initialDraft?.qualityGrade ?: "Grade A") }
     var contactPref by remember { mutableStateOf("In-App Inquiry Only") }
     var photoUri by remember { mutableStateOf("") }
     var photoBytes by remember { mutableStateOf<ByteArray?>(null) }

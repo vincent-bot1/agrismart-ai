@@ -62,6 +62,7 @@ fun MarketplaceBrowseSection(
     userCountry: String,
     userRegion: String,
     initialCategoryFilter: String = "All",
+    initialQuery: String = "",
     onToggleFavorite: (targetType: String, targetId: String, title: String, subtitle: String) -> Unit,
     onSendInquiry: (
         listingRemoteId: String,
@@ -78,7 +79,7 @@ fun MarketplaceBrowseSection(
     onSubmitReport: (targetType: String, targetId: String, reason: String, details: String) -> Unit,
     onAskAiCompare: (String) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by remember(initialQuery, mode) { mutableStateOf(initialQuery) }
     var selectedCategory by remember(initialCategoryFilter, mode) { mutableStateOf(initialCategoryFilter) }
     var selectedCountry by remember { mutableStateOf("All") }
     var selectedAvailability by remember { mutableStateOf("All") }

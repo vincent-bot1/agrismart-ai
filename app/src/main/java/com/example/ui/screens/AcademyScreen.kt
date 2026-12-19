@@ -47,6 +47,7 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +87,7 @@ import com.example.data.local.LessonProgressEntity
 import com.example.data.local.SavedLessonEntity
 import com.example.data.neon.AdminAcademyStatsDto
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
@@ -144,26 +146,30 @@ fun AcademyScreen(
     onAdminGenerateAiDraft: (String, String, String) -> Unit = { _, _, _ -> },
     onAdminReviewCourse: (String, String) -> Unit = { _, _ -> },
     onAdminModerateDiscussion: (AcademyDiscussionEntity, Boolean, Boolean) -> Unit = { _, _, _ -> },
-    onAdminRevokeCertificate: (String, String) -> Unit = { _, _ -> }
+    onAdminRevokeCertificate: (String, String) -> Unit = { _, _ -> },
+    initialCourseId: String? = null,
+    onClearInitialCourse: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val s = AppStrings.get(language)
+    val ext = AppStringsExtended.get(language)
     val isSw = language == AppLanguage.SWAHILI
     val canAccessStudio = profile.isAdminRole || profile.userRole in listOf("administrator", "content_editor", "agricultural_expert")
 
-    val tabTitles = remember(canAccessStudio, savedLessons.size) {
+    val tabPairs = remember(canAccessStudio, savedLessons.size, ext) {
         buildList {
-            add("Home")
-            add("Courses")
-            add("Paths")
-            add("AI Tutor")
-            add("Progress & Certs")
-            add("Community")
-            add("Knowledge Base")
-            add("Saved (${savedLessons.size})")
-            if (canAccessStudio) add("Studio")
+            add("Home" to ext.academyTabHome)
+            add("Courses" to ext.academyTabCourses)
+            add("Paths" to ext.academyTabPaths)
+            add("AI Tutor" to ext.academyTabTutor)
+            add("Progress & Certs" to ext.academyTabProgress)
+            add("Community" to ext.academyTabCommunity)
+            add("Knowledge Base" to ext.academyTabKb)
+            add("Saved" to "${ext.academyTabSaved} (${savedLessons.size})")
+            if (canAccessStudio) add("Studio" to ext.academyTabStudio)
         }
     }
+    val tabTitles = tabPairs.map { it.first }
 
     var activeTab by remember { mutableIntStateOf(0) }
     var selectedCategorySlug by remember { mutableStateOf("all") }
@@ -266,6 +272,16 @@ fun AcademyScreen(
         (dbCourses + legacyCms + LearningAcademyCourses.allCourses).distinctBy { it.id }
     }
 
+    LaunchedEffect(initialCourseId, publishedCourses) {
+        if (!initialCourseId.isNullOrBlank()) {
+            val matched = publishedCourses.firstOrNull { it.id == initialCourseId }
+            if (matched != null) {
+                selectedCourse = matched
+                onClearInitialCourse()
+            }
+        }
+    }
+
     val lessonStatesMap = remember(academyLessonStates, progressMap) {
         val base = academyLessonStates.associateBy { it.lessonId }.toMutableMap()
         progressMap.forEach { (lid, lp) ->
@@ -350,13 +366,13 @@ fun AcademyScreen(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            ScrollableTabRow(selectedTabIndex = activeTab.coerceAtMost(tabTitles.lastIndex), edgePadding = 8.dp) {
-                tabTitles.forEachIndexed { idx, label ->
+            ScrollableTabRow(selectedTabIndex = activeTab.coerceAtMost(tabPairs.lastIndex), edgePadding = 8.dp) {
+                tabPairs.forEachIndexed { idx, (key, label) ->
                     Tab(
                         selected = activeTab == idx,
                         onClick = { activeTab = idx },
                         text = { Text(label) },
-                        modifier = Modifier.testTag("academy_tab_${label.lowercase().replace(" ", "_")}")
+                        modifier = Modifier.testTag("academy_tab_${key.lowercase().replace(" ", "_")}")
                     )
                 }
             }

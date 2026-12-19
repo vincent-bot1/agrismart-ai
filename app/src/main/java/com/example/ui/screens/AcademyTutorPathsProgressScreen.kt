@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -58,14 +59,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import com.example.data.catalog.AcademyCourseModel
 import com.example.data.catalog.LearningAcademyCatalog
+import com.example.data.catalog.WorkflowLinker
+import com.example.data.export.CertificatePdfExporter
+import com.example.data.export.QrCodeEncoder
 import com.example.data.local.AcademyCertificateEntity
 import com.example.data.local.AcademyEnrollmentEntity
 import com.example.data.local.AcademyLearningPathEntity
 import com.example.data.local.AcademyLessonStateEntity
 import com.example.data.local.AcademyQuizAttemptEntity
 import com.example.data.local.FarmerProfile
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
@@ -353,6 +359,7 @@ fun AcademyProgressCertsTab(
     onUpdateNotificationPrefs: (reminders: Boolean, newCourses: Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val ext = AppStringsExtended.get(profile.language)
     var verifyInput by remember { mutableStateOf("") }
 
     val completedLessonsCount = lessonStates.count { it.isCompleted }
@@ -362,17 +369,7 @@ fun AcademyProgressCertsTab(
 
     // Real streak calculation from UTC day timestamps in lessonStates
     val streakDays = remember(lessonStates) {
-        if (lessonStates.isEmpty()) 0 else {
-            val days = lessonStates.map { it.lastViewedMillis / 86_400_000L }.toSet()
-            var cursor = System.currentTimeMillis() / 86_400_000L
-            if (cursor !in days) cursor -= 1
-            var streak = 0
-            while (cursor in days) {
-                streak++
-                cursor--
-            }
-            streak
-        }
+        WorkflowLinker.calculateAcademyStreakDays(lessonStates)
     }
 
     val earnedBadges = remember(completedLessonsCount, passedQuizzesCount, certificates) {
@@ -390,12 +387,12 @@ fun AcademyProgressCertsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionHeader(title = "My Learning Progress", subtitle = "Real recorded completions, quiz scores & study time")
+            SectionHeader(title = ext.academyTabProgress, subtitle = "Real recorded completions, quiz scores & study time")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProgressMiniCard("Enrolled", "${enrollments.size}", Modifier.weight(1f))
                 ProgressMiniCard("Done", "$completedCoursesCount", Modifier.weight(1f))
-                ProgressMiniCard("Lessons", "$completedLessonsCount", Modifier.weight(1f))
-                ProgressMiniCard("Streak", "${streakDays}d", Modifier.weight(1f))
+                ProgressMiniCard(ext.certificatesLabel, "${certificates.count { it.status == "issued" }}", Modifier.weight(1f))
+                ProgressMiniCard(ext.streakLabel, "${streakDays}d", Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text("Recorded Learning Time: $totalMinutes min • Passed Quizzes: $passedQuizzesCount", style = MaterialTheme.typography.bodySmall)
@@ -469,23 +466,50 @@ fun AcademyProgressCertsTab(
                         Text("Completion Date: ${cert.completionDate} • Ref: ${cert.certificateRef}", style = MaterialTheme.typography.labelSmall)
 
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CertificateQrPreview(seedText = cert.certificateRef, modifier = Modifier.size(64.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CertificateQrPreview(
+                                    seedText = cert.verificationUrl.ifBlank { cert.certificateRef },
+                                    modifier = Modifier.size(84.dp)
+                                )
+                                Text(ext.scanToVerify, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Verification Code: ${cert.verificationCode}", style = MaterialTheme.typography.labelSmall)
                                 Text(cert.verificationUrl, style = MaterialTheme.typography.labelSmall, maxLines = 2)
-                                OutlinedButton(onClick = {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "AgriSmart AI Learning Academy Certificate\nLearner: ${cert.learnerDisplayName}\nCourse: ${cert.courseTitle}\nDate: ${cert.completionDate}\nRef: ${cert.certificateRef}\nVerify: ${cert.verificationUrl}\n${LearningAcademyCatalog.PLATFORM_CERT_DISCLAIMER}"
-                                        )
-                                    }
-                                    context.startActivity(Intent.createChooser(share, "Share Certificate"))
-                                }) {
+                                Button(
+                                    onClick = {
+                                        CertificatePdfExporter.exportCertificatePdf(context, cert)
+                                            .onSuccess { pdf -> CertificatePdfExporter.shareCertificatePdf(context, pdf, cert) }
+                                            .onFailure { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    "Could not export PDF: ${err.message}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("export_pdf_cert_${cert.certificateRef}")
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(ext.exportPdfCert)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(
+                                                Intent.EXTRA_TEXT,
+                                                "AgriSmart AI Learning Academy Certificate\nLearner: ${cert.learnerDisplayName}\nCourse: ${cert.courseTitle}\nDate: ${cert.completionDate}\nRef: ${cert.certificateRef}\nVerify: ${cert.verificationUrl}\n${LearningAcademyCatalog.PLATFORM_CERT_DISCLAIMER}"
+                                            )
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "Share Certificate"))
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Share Certificate")
+                                    Text(ext.shareCertText)
                                 }
                             }
                         }
@@ -563,25 +587,26 @@ private fun ProgressMiniCard(label: String, value: String, modifier: Modifier = 
 
 @Composable
 fun CertificateQrPreview(seedText: String, modifier: Modifier = Modifier) {
-    val fg = MaterialTheme.colorScheme.onSurface
-    val bg = MaterialTheme.colorScheme.surface
+    val matrix = remember(seedText) { QrCodeEncoder.encode(seedText) }
+    val fg = androidx.compose.ui.graphics.Color.Black
+    val bg = androidx.compose.ui.graphics.Color.White
     Canvas(modifier = modifier) {
         drawRect(color = bg)
-        val grid = 9
-        val cell = size.width / grid
-        val hash = seedText.hashCode()
-        for (r in 0 until grid) {
-            for (c in 0 until grid) {
-                val isCorner = (r < 3 && c < 3) || (r < 3 && c >= grid - 3) || (r >= grid - 3 && c < 3)
-                val bit = ((hash ushr ((r * 3 + c) % 31)) and 1) == 1
-                if (isCorner || bit) {
+        val count = matrix.size
+        val quietModules = 2f
+        val cell = size.width / (count + quietModules * 2f)
+        val offset = quietModules * cell
+        for (r in 0 until count) {
+            for (c in 0 until count) {
+                if (matrix[r][c]) {
                     drawRect(
                         color = fg,
-                        topLeft = Offset(c * cell, r * cell),
-                        size = Size(cell * 0.9f, cell * 0.9f)
+                        topLeft = Offset(offset + c * cell, offset + r * cell),
+                        size = Size(cell + 0.5f, cell + 0.5f)
                     )
                 }
             }
         }
     }
 }
+

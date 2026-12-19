@@ -1,11 +1,15 @@
 package com.example.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -20,6 +24,8 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Landscape
@@ -51,11 +57,14 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -65,6 +74,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.weather.WeatherUiState
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.AgriViewModel
 import com.example.ui.screens.AcademyScreen
 import com.example.ui.screens.AdminDashboardScreen
@@ -95,6 +105,12 @@ private data class NavDest(
     val route: String,
     val label: String,
     val icon: ImageVector
+)
+
+private data class DrawerGroup(
+    val key: String,
+    val title: String,
+    val items: List<NavDest>
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,6 +182,11 @@ fun AgriAppShell(viewModel: AgriViewModel) {
     val latestAcademyQuizResult by viewModel.latestAcademyQuizResult.collectAsStateWithLifecycle()
     val latestCertVerification by viewModel.latestCertVerification.collectAsStateWithLifecycle()
     val academyAiDraftPreview by viewModel.academyAiDraftPreview.collectAsStateWithLifecycle()
+    val pendingSyncOps by viewModel.pendingSyncOps.collectAsStateWithLifecycle()
+    val isFlushingSyncQueue by viewModel.isFlushingSyncQueue.collectAsStateWithLifecycle()
+    val marketplaceBrowseQueryPrefill by viewModel.marketplaceBrowseQueryPrefill.collectAsStateWithLifecycle()
+    val harvestListingDraftPrefill by viewModel.harvestListingDraftPrefill.collectAsStateWithLifecycle()
+    val academyCourseIdPrefill by viewModel.academyCourseIdPrefill.collectAsStateWithLifecycle()
     val selectedAdvisor by viewModel.selectedAdvisor.collectAsStateWithLifecycle()
     val adminDashboardStats by viewModel.adminDashboardStats.collectAsStateWithLifecycle()
     val isAdminLoading by viewModel.isAdminLoading.collectAsStateWithLifecycle()
@@ -182,6 +203,7 @@ fun AgriAppShell(viewModel: AgriViewModel) {
     }
 
     val s = AppStrings.get(profile.language)
+    val ext = AppStringsExtended.get(profile.language)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: Routes.HOME
 
@@ -193,27 +215,64 @@ fun AgriAppShell(viewModel: AgriViewModel) {
         NavDest(Routes.COMMUNITY, s.navCommunity, Icons.Default.Forum)
     )
 
-    val allDrawerItems = buildList {
-        add(NavDest(Routes.HOME, s.navHome, Icons.Default.Home))
-        add(NavDest(Routes.AI_ASSISTANT, s.navAiAssistant, Icons.Default.SmartToy))
-        add(NavDest(Routes.RECOMMENDER, s.navRecommender, Icons.Default.AutoAwesome))
-        add(NavDest(Routes.CROPS, s.navCrops, Icons.Default.Eco))
-        add(NavDest(Routes.LIVESTOCK, s.navLivestock, Icons.Default.Pets))
-        add(NavDest(Routes.ACADEMY, s.navAcademy, Icons.Default.School))
-        add(NavDest(Routes.HEALTH_CENTRE, s.navHealthCentre, Icons.Default.HealthAndSafety))
-        add(NavDest(Routes.DISEASE_ID, s.navDiseaseId, Icons.Default.BugReport))
-        add(NavDest(Routes.WEATHER, s.navWeather, Icons.Default.Cloud))
-        add(NavDest(Routes.PLANNER, s.navPlanner, Icons.Default.CalendarMonth))
-        add(NavDest(Routes.PLOTS_SOIL_IRRIGATION, s.navPlotsIrrigation, Icons.Default.WaterDrop))
-        add(NavDest(Routes.FINANCE_ASSETS, s.navFinanceAssets, Icons.Default.Analytics))
-        add(NavDest(Routes.MARKETPLACE, s.navMarketplace, Icons.Default.ShoppingBag))
-        add(NavDest(Routes.MARKET, s.navMarket, Icons.Default.Storefront))
-        add(NavDest(Routes.CALCULATOR, s.navCalculator, Icons.Default.Calculate))
-        add(NavDest(Routes.COMMUNITY, s.navCommunity, Icons.Default.Forum))
-        add(NavDest(Routes.MY_FARM, s.navMyFarm, Icons.Default.Landscape))
-        add(NavDest(Routes.SETTINGS, s.navSettings, Icons.Default.Settings))
-        if (profile.isAdminRole) {
-            add(NavDest(Routes.ADMIN, s.navAdmin, Icons.Default.AdminPanelSettings))
+    val drawerGroups = listOf(
+        DrawerGroup(
+            key = "core_ai",
+            title = ext.drawerCoreAi,
+            items = listOf(
+                NavDest(Routes.HOME, s.navHome, Icons.Default.Home),
+                NavDest(Routes.AI_ASSISTANT, s.navAiAssistant, Icons.Default.SmartToy),
+                NavDest(Routes.RECOMMENDER, s.navRecommender, Icons.Default.AutoAwesome),
+                NavDest(Routes.WEATHER, s.navWeather, Icons.Default.Cloud)
+            )
+        ),
+        DrawerGroup(
+            key = "farm_health",
+            title = ext.drawerFarmHealth,
+            items = listOf(
+                NavDest(Routes.CROPS, s.navCrops, Icons.Default.Eco),
+                NavDest(Routes.LIVESTOCK, s.navLivestock, Icons.Default.Pets),
+                NavDest(Routes.HEALTH_CENTRE, s.navHealthCentre, Icons.Default.HealthAndSafety),
+                NavDest(Routes.DISEASE_ID, s.navDiseaseId, Icons.Default.BugReport),
+                NavDest(Routes.PLANNER, s.navPlanner, Icons.Default.CalendarMonth),
+                NavDest(Routes.PLOTS_SOIL_IRRIGATION, s.navPlotsIrrigation, Icons.Default.WaterDrop)
+            )
+        ),
+        DrawerGroup(
+            key = "finance_market",
+            title = ext.drawerFinanceMarket,
+            items = listOf(
+                NavDest(Routes.FINANCE_ASSETS, s.navFinanceAssets, Icons.Default.Analytics),
+                NavDest(Routes.MARKETPLACE, s.navMarketplace, Icons.Default.ShoppingBag),
+                NavDest(Routes.MARKET, s.navMarket, Icons.Default.Storefront),
+                NavDest(Routes.CALCULATOR, s.navCalculator, Icons.Default.Calculate)
+            )
+        ),
+        DrawerGroup(
+            key = "learning_account",
+            title = ext.drawerLearningAccount,
+            items = buildList {
+                add(NavDest(Routes.ACADEMY, s.navAcademy, Icons.Default.School))
+                add(NavDest(Routes.COMMUNITY, s.navCommunity, Icons.Default.Forum))
+                add(NavDest(Routes.MY_FARM, s.navMyFarm, Icons.Default.Landscape))
+                add(NavDest(Routes.SETTINGS, s.navSettings, Icons.Default.Settings))
+                if (profile.isAdminRole) {
+                    add(NavDest(Routes.ADMIN, s.navAdmin, Icons.Default.AdminPanelSettings))
+                }
+            }
+        )
+    )
+    val expandedGroups = remember {
+        mutableStateMapOf(
+            "core_ai" to true,
+            "farm_health" to true,
+            "finance_market" to false,
+            "learning_account" to false
+        )
+    }
+    LaunchedEffect(currentRoute) {
+        drawerGroups.firstOrNull { g -> g.items.any { it.route == currentRoute } }?.let {
+            expandedGroups[it.key] = true
         }
     }
 
@@ -244,17 +303,45 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                     )
-                    allDrawerItems.forEach { dest ->
-                        NavigationDrawerItem(
-                            label = { Text(dest.label) },
-                            selected = currentRoute == dest.route,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                navigateTo(dest.route)
-                            },
-                            icon = { Icon(dest.icon, contentDescription = null) },
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        )
+                    drawerGroups.forEach { group ->
+                        val isExpanded = expandedGroups[group.key] == true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandedGroups[group.key] = !isExpanded }
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .testTag("drawer_group_${group.key}"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = group.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isExpanded) "Collapse ${group.title}" else "Expand ${group.title}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column {
+                                group.items.forEach { dest ->
+                                    NavigationDrawerItem(
+                                        label = { Text(dest.label) },
+                                        selected = currentRoute == dest.route,
+                                        onClick = {
+                                            scope.launch { drawerState.close() }
+                                            navigateTo(dest.route)
+                                        },
+                                        icon = { Icon(dest.icon, contentDescription = null) },
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -352,11 +439,20 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 cropHealthCount = diseaseReports.size,
                                 livestockHealthCount = livestockHealthReports.size,
                                 careRemindersDue = livestockCareRecords.count { !it.isCompleted },
+                                academyEnrollments = academyEnrollments,
+                                academyLessonStates = academyLessonStates,
+                                academyCertificates = academyCertificates,
+                                pendingSyncOps = pendingSyncOps,
+                                isFlushingSyncQueue = isFlushingSyncQueue,
+                                onRetrySyncQueue = { viewModel.flushPendingSyncQueue(force = true) },
+                                onDiscardSyncOp = viewModel::discardSyncOp,
+                                onResolveSyncConflict = viewModel::resolveSyncConflictAcceptServer,
                                 onNavigate = { navigateTo(it) },
                                 onLanguageChange = { viewModel.setLanguage(it) },
                                 onMarkNotificationRead = viewModel::markNotificationRead,
                                 onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
-                                onUpdateNotificationPrefs = viewModel::updateNotificationPrefs
+                                onUpdateNotificationPrefs = viewModel::updateNotificationPrefs,
+                                onTogglePinModule = viewModel::togglePinnedModule
                             )
                         }
                         composable(Routes.AI_ASSISTANT) {
@@ -442,7 +538,9 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onAdminGenerateAiDraft = viewModel::adminGenerateAiLessonDraft,
                                 onAdminReviewCourse = viewModel::adminReviewAcademyCourse,
                                 onAdminModerateDiscussion = viewModel::adminModerateAcademyDiscussion,
-                                onAdminRevokeCertificate = viewModel::adminRevokeAcademyCertificate
+                                onAdminRevokeCertificate = viewModel::adminRevokeAcademyCertificate,
+                                initialCourseId = academyCourseIdPrefill,
+                                onClearInitialCourse = viewModel::clearAcademyCoursePrefill
                             )
                         }
                         composable(Routes.DISEASE_ID) {
@@ -461,6 +559,15 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                     viewModel.createExpertReferral(crop, summary)
                                 },
                                 onDeleteReport = { viewModel.deleteDiseaseReport(it) },
+                                onAddFollowUpTask = viewModel::addQuickDiseaseFollowUpTask,
+                                onOpenAcademyCourse = { courseId ->
+                                    viewModel.openAcademyCourse(courseId)
+                                    navigateTo(Routes.ACADEMY)
+                                },
+                                onOpenMarketplaceInputs = { query ->
+                                    viewModel.openMarketplaceWithQuery(query)
+                                    navigateTo(Routes.MARKETPLACE)
+                                },
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -565,6 +672,10 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onAddFarmAsset = viewModel::addFarmAsset,
                                 onLogAssetMaintenance = viewModel::logAssetMaintenance,
                                 onDeleteFarmAsset = viewModel::deleteFarmAsset,
+                                onListHarvestOnMarketplace = { harvest ->
+                                    viewModel.prepareListingFromHarvest(harvest)
+                                    navigateTo(Routes.MARKETPLACE)
+                                },
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -617,6 +728,9 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onSubmitReport = viewModel::submitMarketplaceReport,
                                 onRunAiAssistant = viewModel::runMarketplaceAiAssistant,
                                 onClearAiResult = viewModel::clearMarketplaceAiResult,
+                                initialBrowseQuery = marketplaceBrowseQueryPrefill,
+                                initialListingDraft = harvestListingDraftPrefill,
+                                onClearPrefills = viewModel::clearMarketplacePrefills,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -664,6 +778,11 @@ fun AgriAppShell(viewModel: AgriViewModel) {
                                 onDeleteVaultFile = viewModel::deleteVaultFile,
                                 onOpenPlotsSoilIrrigation = { navigateTo(Routes.PLOTS_SOIL_IRRIGATION) },
                                 onOpenFinanceAssets = { navigateTo(Routes.FINANCE_ASSETS) },
+                                pendingSyncOps = pendingSyncOps,
+                                isFlushingSyncQueue = isFlushingSyncQueue,
+                                onRetrySyncQueue = { viewModel.flushPendingSyncQueue(force = true) },
+                                onDiscardSyncOp = viewModel::discardSyncOp,
+                                onResolveSyncConflict = viewModel::resolveSyncConflictAcceptServer,
                                 onBack = { navController.popBackStack() }
                             )
                         }

@@ -777,5 +777,16 @@ data class AcademyDiscussionEntity(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
-
-
+@Entity(tableName = "pending_sync_ops")
+data class PendingSyncEntity(
+    @PrimaryKey val idempotencyKey: String,
+    val endpoint: String, // "academy" | "marketplace" | "profile" | "planner"
+    val action: String,
+    val label: String,
+    val payloadJson: String,
+    val status: String = "PENDING", // "PENDING" | "SYNCING" | "CONFLICT" | "FAILED"
+    val retryCount: Int = 0,
+    val lastError: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)

@@ -23,9 +23,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,11 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.ai.DiseaseAnalysisResult
+import com.example.data.catalog.WorkflowLinker
 import com.example.data.local.AppLanguage
 import com.example.data.local.DiseaseReportEntity
 import com.example.data.local.ExpertReferralEntity
 import com.example.data.neon.NeonConfig
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.SectionHeader
@@ -87,10 +92,14 @@ fun DiseaseIdScreen(
     onAnswerClarification: (reportId: Long, answer: String) -> Unit = { _, _ -> },
     onCreateReferral: (cropName: String, summary: String) -> Unit,
     onDeleteReport: (Long) -> Unit,
+    onAddFollowUpTask: (cropName: String, title: String, category: String) -> Unit = { _, _, _ -> },
+    onOpenAcademyCourse: (courseId: String) -> Unit = {},
+    onOpenMarketplaceInputs: (query: String) -> Unit = {},
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val s = AppStrings.get(language)
+    val ext = AppStringsExtended.get(language)
     val isSw = language == AppLanguage.SWAHILI
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var imageValidationError by remember { mutableStateOf<String?>(null) }
@@ -151,7 +160,8 @@ fun DiseaseIdScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .testTag("disease_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -408,6 +418,58 @@ fun DiseaseIdScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Refer Report to Extension Officer")
                             }
+
+                            val linked = remember(latestResult.cropIdentification, latestResult.possibleIssue) {
+                                WorkflowLinker.linkDiseaseToModules(
+                                    latestResult.cropIdentification,
+                                    latestResult.possibleIssue
+                                )
+                            }
+                            Text(
+                                ext.connectedActionsTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Recommended lesson: ${linked.recommendedCourseTitle}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onAddFollowUpTask(
+                                            latestResult.cropIdentification,
+                                            linked.suggestedTaskTitle,
+                                            linked.suggestedTaskCategory
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("disease_add_task_btn")
+                                ) {
+                                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(ext.addFollowUpTask)
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenAcademyCourse(linked.recommendedCourseId) },
+                                    modifier = Modifier.testTag("disease_open_academy_btn")
+                                ) {
+                                    Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(ext.openRelatedCourse)
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenMarketplaceInputs(linked.marketplaceSearchQuery) },
+                                    modifier = Modifier.testTag("disease_find_inputs_btn")
+                                ) {
+                                    Icon(Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("${ext.findInputsMarketplace}: ${linked.marketplaceLabel}")
+                                }
+                            }
                         }
                     }
                 }
@@ -466,6 +528,38 @@ fun DiseaseIdScreen(
                                     onClick = { onAnswerClarification(report.id, answerDraft) },
                                     enabled = answerDraft.isNotBlank()
                                 ) { Text("Save Clarification") }
+                            }
+                            val reportLinks = remember(report.cropName, report.possibleIssue) {
+                                WorkflowLinker.linkDiseaseToModules(report.cropName, report.possibleIssue)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        onAddFollowUpTask(
+                                            report.cropName,
+                                            reportLinks.suggestedTaskTitle,
+                                            reportLinks.suggestedTaskCategory
+                                        )
+                                    },
+                                    label = { Text(ext.addFollowUpTask) },
+                                    leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onOpenAcademyCourse(reportLinks.recommendedCourseId) },
+                                    label = { Text(ext.openRelatedCourse) },
+                                    leadingIcon = { Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onOpenMarketplaceInputs(reportLinks.marketplaceSearchQuery) },
+                                    label = { Text(ext.findInputsMarketplace) },
+                                    leadingIcon = { Icon(Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                )
                             }
                         }
                     }

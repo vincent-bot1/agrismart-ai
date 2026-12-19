@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,9 +56,10 @@ import kotlinx.coroutines.launch
         AcademyQuizAttemptEntity::class,
         AcademyCertificateEntity::class,
         AcademyLearningPathEntity::class,
-        AcademyDiscussionEntity::class
+        AcademyDiscussionEntity::class,
+        PendingSyncEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AgriDatabase : RoomDatabase() {
@@ -105,10 +107,33 @@ abstract class AgriDatabase : RoomDatabase() {
     abstract fun academyCertificateDao(): AcademyCertificateDao
     abstract fun academyLearningPathDao(): AcademyLearningPathDao
     abstract fun academyDiscussionDao(): AcademyDiscussionDao
+    abstract fun pendingSyncDao(): PendingSyncDao
 
     companion object {
         @Volatile
         private var INSTANCE: AgriDatabase? = null
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pending_sync_ops` (
+                        `idempotencyKey` TEXT NOT NULL,
+                        `endpoint` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `retryCount` INTEGER NOT NULL,
+                        `lastError` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`idempotencyKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): AgriDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -117,6 +142,7 @@ abstract class AgriDatabase : RoomDatabase() {
                     AgriDatabase::class.java,
                     "agrismart_local.db"
                 )
+                    .addMigrations(MIGRATION_9_10)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(SeedCallback(context.applicationContext))
                     .build()

@@ -689,5 +689,23 @@ interface AcademyDiscussionDao {
     suspend fun update(discussion: AcademyDiscussionEntity)
 }
 
+@Dao
+interface PendingSyncDao {
+    @Query("SELECT * FROM pending_sync_ops ORDER BY createdAtMillis ASC")
+    fun observeAll(): Flow<List<PendingSyncEntity>>
 
+    @Query("SELECT * FROM pending_sync_ops WHERE status IN ('PENDING', 'FAILED') ORDER BY createdAtMillis ASC")
+    suspend fun getRetryable(): List<PendingSyncEntity>
 
+    @Query("SELECT * FROM pending_sync_ops WHERE idempotencyKey = :key LIMIT 1")
+    suspend fun getByKey(key: String): PendingSyncEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(op: PendingSyncEntity)
+
+    @Query("DELETE FROM pending_sync_ops WHERE idempotencyKey = :key")
+    suspend fun deleteByKey(key: String)
+
+    @Query("DELETE FROM pending_sync_ops")
+    suspend fun clearAll()
+}

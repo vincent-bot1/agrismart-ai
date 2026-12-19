@@ -119,15 +119,30 @@ fun AgriSmartMarketplaceScreen(
     onSubmitReport: (String, String, String, String) -> Unit,
     onRunAiAssistant: (String, String) -> Unit,
     onClearAiResult: () -> Unit,
+    initialBrowseQuery: String? = null,
+    initialListingDraft: com.example.data.catalog.HarvestListingDraft? = null,
+    onClearPrefills: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var activeSection by remember { mutableStateOf("Marketplace Home") }
     var browseCategoryPreset by remember { mutableStateOf("All") }
+    var browseQueryPreset by remember { mutableStateOf("") }
     var showAiDialog by remember { mutableStateOf(false) }
     var aiTaskPreset by remember { mutableStateOf("write_description") }
     var aiContextPreset by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { onSyncMarketplace() }
+    LaunchedEffect(initialBrowseQuery) {
+        if (!initialBrowseQuery.isNullOrBlank()) {
+            browseQueryPreset = initialBrowseQuery
+            activeSection = "Farm Inputs"
+        }
+    }
+    LaunchedEffect(initialListingDraft) {
+        if (initialListingDraft != null) {
+            activeSection = "My Listings"
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -220,6 +235,7 @@ fun AgriSmartMarketplaceScreen(
                             userCountry = profile.country,
                             userRegion = profile.region,
                             initialCategoryFilter = browseCategoryPreset,
+                            initialQuery = browseQueryPreset,
                             onToggleFavorite = onToggleFavorite,
                             onSendInquiry = { listingId, recId, recName, subj, msg, qty, price, unit, curr ->
                                 onSendInquiry(listingId, "", recId, recName, subj, msg, qty, price, unit, curr)
@@ -271,7 +287,9 @@ fun AgriSmartMarketplaceScreen(
                                 aiTaskPreset = "write_description"
                                 aiContextPreset = ctx
                                 showAiDialog = true
-                            }
+                            },
+                            initialListingDraft = initialListingDraft,
+                            onClearListingDraft = onClearPrefills
                         )
                     }
                 }

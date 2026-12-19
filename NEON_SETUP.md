@@ -13,7 +13,8 @@ Configure these in Vercel (**Project Settings → Environment Variables**) for `
 - `DATABASE_URL_UNPOOLED` — Direct Neon Postgres connection string used for Drizzle Kit & SQL schema migrations.
 - `GEMINI_API_KEY` — Google Gemini API key (or `NEON_AI_GATEWAY_TOKEN` + `NEON_AI_GATEWAY_BASE_URL`).
 - `BETTER_AUTH_SECRET` *(or `NEON_AUTH_COOKIE_SECRET`)* — Cryptographic session secret (32+ random characters).
-- `BETTER_AUTH_URL` *(or `NEON_AUTH_BASE_URL`)* — Neon Auth base URL (e.g. `https://<endpoint>.neonauth.<region>.aws.neon.tech/neondb/auth`).
+- `NEON_AUTH_BASE_URL` *(or `BETTER_AUTH_URL`)* — `https://ep-still-butterfly-aqyieupj.neonauth.c-8.us-east-1.aws.neon.tech/neondb/auth`
+  *(Legacy Stack Auth variables `NEXT_PUBLIC_STACK_*` / `STACK_SECRET_SERVER_KEY` are **not** used.)*
 - `CRON_SECRET` — Bearer token used by Vercel Cron Jobs to invoke `/api/cron`.
 - `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` — S3-compatible object storage credentials.
 - `RESEND_API_KEY` *(optional)* — Email delivery for alerts and reminders when opted in by a user.
@@ -55,15 +56,15 @@ vercel --prod
 - **Zero-Downtime Restores:** Validate schema changes on a preview branch before applying to `production`.
 
 ## 4. Autonomous Vercel Cron Jobs
-`vercel.json` schedules:
-- **Every 6 Hours (`0 */6 * * *`)**: `/api/cron?job=weather` — Syncs Open-Meteo forecasts for registered farm coordinates and detects drought, frost, flood, heat, and wind hazards.
-- **Daily (`0 5 * * *`)**: `/api/cron?job=daily` — Generates deduplicated task reminders, vaccination alerts, and multilingual daily agronomy tips.
-- **Weekly (`0 6 * * 1`)**: `/api/cron?job=weekly` — Sends weekly farm progress digests and flags stale knowledge articles (>180 days since review).
-- **Monthly (`0 7 1 * *`)**: `/api/cron?job=monthly` — Sends 30-day farm financial P&L summaries.
+`vercel.json` schedules a Vercel Hobby-compatible daily cron (`0 5 * * *` -> `/api/cron?job=all`), which runs:
+- **`weather`** & **`daily`** tasks every day (Open-Meteo forecasts + hazard checks, task reminders, vaccination alerts, Academy study reminders, and daily tips).
+- **`weekly`** tasks once per ISO week (progress digests & stale article checks; idempotently skipped on other days via `cron_job_runs`).
+- **`monthly`** tasks once per month (30-day farm financial P&L summaries; idempotently skipped on other days).
+*(On Vercel Pro plans, `/api/cron?job=weather` can additionally be scheduled every 6 hours.)*
 
 ## 5. Connect the Android App via AI Studio Secrets
 In the **Secrets panel in AI Studio**, set:
-- `NEON_API_BASE_URL` = `https://<your-vercel-domain>`
-- `NEON_AUTH_URL` = `https://<your-neon-auth-endpoint>`
+- `NEON_API_BASE_URL` = `https://agrismart-ai-three.vercel.app`
+- `NEON_AUTH_URL` = `https://ep-still-butterfly-aqyieupj.neonauth.c-8.us-east-1.aws.neon.tech/neondb/auth`
 - `NEON_PROJECT_ID` = `bold-night-95911139`
 - `NEON_BRANCH` = `production`

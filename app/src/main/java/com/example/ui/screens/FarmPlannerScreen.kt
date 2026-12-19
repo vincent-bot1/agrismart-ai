@@ -20,9 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -63,12 +66,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.catalog.FarmManagementCatalog
 import com.example.data.catalog.KnowledgeBaseCatalog
+import com.example.data.export.FarmRecordExporter
 import com.example.data.local.AppLanguage
 import com.example.data.local.FarmActivityEntity
 import com.example.data.local.FarmCropEntity
 import com.example.data.local.FarmFinancialEntity
 import com.example.data.local.FarmLivestockEntity
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.notifications.FarmReminderNotifier
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
@@ -144,6 +149,7 @@ fun FarmPlannerScreen(
 ) {
     val context = LocalContext.current
     val s = AppStrings.get(language)
+    val ext = AppStringsExtended.get(language)
     val isSw = language == AppLanguage.SWAHILI
     var selectedTab by remember { mutableIntStateOf(0) }
     var calendarWindow by remember { mutableStateOf("Seasonal") } // Daily | Weekly | Monthly | Seasonal
@@ -207,20 +213,34 @@ fun FarmPlannerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onOpenPlotsSoilIrrigation,
-                    modifier = Modifier.weight(1f).testTag("planner_open_plots_soil")
+                    modifier = Modifier.testTag("planner_open_plots_soil")
                 ) {
                     Text("Plots, Soil & Water", maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onOpenFinanceAssets,
-                    modifier = Modifier.weight(1f).testTag("planner_open_finance_assets")
+                    modifier = Modifier.testTag("planner_open_finance_assets")
                 ) {
                     Text("Finance & Assets", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val csv = FarmRecordExporter.buildCareAndTasksCsv(activities)
+                        FarmRecordExporter.writeCsvFile(context, "agrismart_tasks_log", csv).onSuccess { file ->
+                            FarmRecordExporter.shareFile(context, file, "text/csv", ext.exportCsv)
+                        }
+                    },
+                    modifier = Modifier.testTag("export_planner_csv_btn")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(ext.exportCsv, maxLines = 1)
                 }
             }
 

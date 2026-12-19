@@ -79,8 +79,13 @@ data class FarmerProfile(
     val aiFarmContextConsent: Boolean = true,
     val neonUserId: String = "",
     val neonSessionToken: String = "",
-    val isOnboarded: Boolean = true
-)
+    val isOnboarded: Boolean = true,
+    val pinnedModules: Set<String> = DEFAULT_PINNED_MODULES
+) {
+    companion object {
+        val DEFAULT_PINNED_MODULES: Set<String> = setOf("ai_assistant", "disease_id", "planner", "marketplace")
+    }
+}
 
 class UserPreferencesRepository(private val context: Context) {
 
@@ -120,6 +125,7 @@ class UserPreferencesRepository(private val context: Context) {
         val NEON_UID = stringPreferencesKey("neon_uid")
         val NEON_SESSION = stringPreferencesKey("neon_session")
         val IS_ONBOARDED = booleanPreferencesKey("is_onboarded")
+        val PINNED_MODULES = stringSetPreferencesKey("pinned_modules")
     }
 
     val profileFlow: Flow<FarmerProfile> = context.dataStore.data.map { prefs ->
@@ -162,7 +168,8 @@ class UserPreferencesRepository(private val context: Context) {
             aiFarmContextConsent = prefs[Keys.AI_CONSENT] ?: true,
             neonUserId = prefs[Keys.NEON_UID] ?: "",
             neonSessionToken = prefs[Keys.NEON_SESSION] ?: "",
-            isOnboarded = prefs[Keys.IS_ONBOARDED] ?: true
+            isOnboarded = prefs[Keys.IS_ONBOARDED] ?: true,
+            pinnedModules = prefs[Keys.PINNED_MODULES] ?: FarmerProfile.DEFAULT_PINNED_MODULES
         )
     }
 
@@ -249,6 +256,12 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.NOTIF_ACADEMY_REMINDERS] = reminders
             it[Keys.NOTIF_ACADEMY_NEW_COURSES] = newCourses
+        }
+    }
+
+    suspend fun setPinnedModules(routes: Set<String>) {
+        context.dataStore.edit {
+            it[Keys.PINNED_MODULES] = routes
         }
     }
 

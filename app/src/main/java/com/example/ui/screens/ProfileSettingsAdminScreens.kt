@@ -58,6 +58,7 @@ import com.example.data.local.AppLanguage
 import com.example.data.local.CurrencyOption
 import com.example.data.local.FarmLocationEntity
 import com.example.data.local.FarmerProfile
+import com.example.data.local.PendingSyncEntity
 import com.example.data.local.StoredFileEntity
 import com.example.data.local.ThemeMode
 import com.example.data.neon.NeonConfig
@@ -68,6 +69,7 @@ import com.example.i18n.AppStrings
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.FarmLocationMap
 import com.example.ui.components.SafetyNoticeCard
+import com.example.ui.components.SyncQueueStatusCard
 import com.example.ui.components.TagPill
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
@@ -147,6 +149,11 @@ fun MyFarmScreen(
     onDeleteVaultFile: (bucket: String, objectKey: String) -> Unit = { _, _ -> },
     onOpenPlotsSoilIrrigation: () -> Unit = {},
     onOpenFinanceAssets: () -> Unit = {},
+    pendingSyncOps: List<PendingSyncEntity> = emptyList(),
+    isFlushingSyncQueue: Boolean = false,
+    onRetrySyncQueue: () -> Unit = {},
+    onDiscardSyncOp: (String) -> Unit = {},
+    onResolveSyncConflict: (String) -> Unit = {},
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -247,6 +254,19 @@ fun MyFarmScreen(
                         "Your farm profile persists locally and syncs with Neon Auth & Postgres (${NeonConfig.projectId}/${NeonConfig.branch}) when NEON_API_BASE_URL is configured."
                     }
                 )
+            }
+
+            if (pendingSyncOps.isNotEmpty()) {
+                item {
+                    SyncQueueStatusCard(
+                        language = profile.language,
+                        pendingOps = pendingSyncOps,
+                        isSyncing = isFlushingSyncQueue,
+                        onRetryAll = onRetrySyncQueue,
+                        onDiscardOp = onDiscardSyncOp,
+                        onResolveConflict = onResolveSyncConflict
+                    )
+                }
             }
 
             // Multi-Farm Overview Dashboard

@@ -17,11 +17,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cloud
@@ -41,9 +47,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -71,7 +79,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.catalog.AcademyCatalog
 import com.example.data.catalog.CropRecommenderEngine
+import com.example.data.catalog.LearningAcademyCourses
+import com.example.data.catalog.PrioritySeverity
 import com.example.data.catalog.RecommendationInput
+import com.example.data.catalog.WorkflowLinker
+import com.example.data.local.AcademyCertificateEntity
+import com.example.data.local.AcademyEnrollmentEntity
+import com.example.data.local.AcademyLessonStateEntity
 import com.example.data.local.AiMessageEntity
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppNotificationEntity
@@ -82,9 +96,12 @@ import com.example.data.local.FarmFinancialEntity
 import com.example.data.local.FarmLivestockEntity
 import com.example.data.local.FarmerProfile
 import com.example.data.local.LessonProgressEntity
+import com.example.data.local.PendingSyncEntity
 import com.example.data.weather.WeatherUiState
 import com.example.i18n.AppStrings
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.SyncQueueStatusCard
 import com.example.ui.components.TagPill
 import com.example.ui.navigation.Routes
 
@@ -118,19 +135,50 @@ fun HomeScreen(
     cropHealthCount: Int = 0,
     livestockHealthCount: Int = 0,
     careRemindersDue: Int = 0,
+    academyEnrollments: List<AcademyEnrollmentEntity> = emptyList(),
+    academyLessonStates: List<AcademyLessonStateEntity> = emptyList(),
+    academyCertificates: List<AcademyCertificateEntity> = emptyList(),
+    pendingSyncOps: List<PendingSyncEntity> = emptyList(),
+    isFlushingSyncQueue: Boolean = false,
+    onRetrySyncQueue: () -> Unit = {},
+    onDiscardSyncOp: (String) -> Unit = {},
+    onResolveSyncConflict: (String) -> Unit = {},
     onNavigate: (String) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onMarkNotificationRead: (AppNotificationEntity, Boolean) -> Unit = { _, _ -> },
     onMarkAllNotificationsRead: () -> Unit = {},
-    onUpdateNotificationPrefs: (Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> }
+    onUpdateNotificationPrefs: (Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onTogglePinModule: (String) -> Unit = {}
 ) {
     val s = AppStrings.get(profile.language)
+    val ext = AppStringsExtended.get(profile.language)
     val isSw = profile.language == AppLanguage.SWAHILI
     var showNotificationsDialog by remember { mutableStateOf(false) }
-    val completedLessons = lessonProgress.values.count { it.completed }
+    var moduleSearchQuery by remember { mutableStateOf("") }
+    val completedLessons = (academyLessonStates.count { it.isCompleted } + lessonProgress.values.count { it.completed })
+        .coerceAtLeast(lessonProgress.values.count { it.completed })
+    val totalAcademyCourses = LearningAcademyCourses.allCourses.size + customCoursesCount
+    val issuedCerts = academyCertificates.count { it.status == "issued" }
+    val academyStreak = remember(academyLessonStates) {
+        WorkflowLinker.calculateAcademyStreakDays(academyLessonStates)
+    }
     val totalLessons = AcademyCatalog.allLessons.size + customCoursesCount
     val pendingTasks = activities.filter { !it.isCompleted }.take(3)
     val overdueCount = activities.count { !it.isCompleted && it.scheduledDateMillis < System.currentTimeMillis() }
+    val dailyPriorities = remember(
+        activities, careRemindersDue, cropHealthCount,
+        academyEnrollments, academyLessonStates, academyCertificates, pendingSyncOps
+    ) {
+        WorkflowLinker.buildDailyPriorities(
+            activities = activities,
+            careRemindersDue = careRemindersDue,
+            cropHealthReportsCount = cropHealthCount,
+            enrollments = academyEnrollments,
+            lessonStates = academyLessonStates,
+            certificates = academyCertificates,
+            pendingSyncOps = pendingSyncOps
+        )
+    }
 
     val topRecs = remember(profile) {
         CropRecommenderEngine.recommend(
@@ -185,7 +233,13 @@ fun HomeScreen(
         ModuleTile(s.navCrops, if (isSw) "Mazao 20+" else "20 crops guide", Icons.Default.Eco, Routes.CROPS, "tile_crops"),
         ModuleTile(s.navLivestock, if (isSw) "Mifugo 11" else "11 species", Icons.Default.Pets, Routes.LIVESTOCK, "tile_livestock"),
         ModuleTile(s.navDiseaseId, if (isSw) "Kagua picha" else "Plant Doctor", Icons.Default.BugReport, Routes.DISEASE_ID, "tile_disease"),
-        ModuleTile(s.navAcademy, "$completedLessons/$totalLessons", Icons.Default.School, Routes.ACADEMY, "tile_academy"),
+        ModuleTile(
+            s.navAcademy,
+            "${academyEnrollments.size}/$totalAcademyCourses • ${academyStreak}d • $issuedCerts★",
+            Icons.Default.School,
+            Routes.ACADEMY,
+            "tile_academy"
+        ),
         ModuleTile(s.navWeather, profile.region, Icons.Default.Cloud, Routes.WEATHER, "tile_weather"),
         ModuleTile(s.navPlanner, "${activeCrops.size} " + if (isSw) "mazao" else "crops", Icons.Default.CalendarMonth, Routes.PLANNER, "tile_planner"),
         ModuleTile(s.navPlotsIrrigation, if (isSw) "Vitalu, Udongo" else "Plots, Soil & Water", Icons.Default.WaterDrop, Routes.PLOTS_SOIL_IRRIGATION, "tile_plots_soil"),
@@ -199,7 +253,7 @@ fun HomeScreen(
     )
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("home_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -296,6 +350,60 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Offline Sync Queue Banner (only shown when operations are queued/failed/conflicted)
+        if (pendingSyncOps.isNotEmpty()) {
+            item {
+                SyncQueueStatusCard(
+                    language = profile.language,
+                    pendingOps = pendingSyncOps,
+                    isSyncing = isFlushingSyncQueue,
+                    onRetryAll = onRetrySyncQueue,
+                    onDiscardOp = onDiscardSyncOp,
+                    onResolveConflict = onResolveSyncConflict
+                )
+            }
+        }
+
+        // Today's Priority Actions (Cross-Module Hub)
+        if (dailyPriorities.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = ext.dailyPrioritiesTitle,
+                    subtitle = ext.dailyPrioritiesSubtitle
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dailyPriorities.forEach { pri ->
+                        val badgeContainer = when (pri.severity) {
+                            PrioritySeverity.URGENT -> MaterialTheme.colorScheme.errorContainer
+                            PrioritySeverity.SYNC -> MaterialTheme.colorScheme.tertiaryContainer
+                            PrioritySeverity.ACTION -> MaterialTheme.colorScheme.secondaryContainer
+                            PrioritySeverity.LEARNING -> MaterialTheme.colorScheme.primaryContainer
+                        }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(pri.targetRoute) }
+                                .testTag("home_priority_${pri.id}"),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pri.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(pri.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TagPill(text = pri.badge, containerColor = badgeContainer)
+                            }
                         }
                     }
                 }
@@ -598,26 +706,102 @@ fun HomeScreen(
             }
         }
 
-        // 13-Module Grid
+        // Searchable & Pinnable Module Grid
         item {
-            SectionHeader(
-                title = s.quickModules,
-                subtitle = if (isSw) "Chagua sehemu unayotaka kufungua" else "Tap any tool to learn, plan, or inspect",
-                trailing = if (profile.isAdminRole) {
-                    {
-                        TagPill(text = "Admin", containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            val pinnedTiles = remember(modules, profile.pinnedModules) {
+                modules.filter { it.route in profile.pinnedModules }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = s.quickModules,
+                    subtitle = if (isSw) "Chagua sehemu unayotaka kufungua" else "Tap any tool to learn, plan, or inspect",
+                    trailing = if (profile.isAdminRole) {
+                        {
+                            TagPill(text = "Admin", containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        }
+                    } else null
+                )
+                OutlinedTextField(
+                    value = moduleSearchQuery,
+                    onValueChange = { moduleSearchQuery = it },
+                    placeholder = { Text(ext.searchModulesHint) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = if (moduleSearchQuery.isNotBlank()) {
+                        {
+                            IconButton(
+                                onClick = { moduleSearchQuery = "" },
+                                modifier = Modifier.testTag("home_module_search_clear")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_module_search_input")
+                )
+                if (moduleSearchQuery.isBlank() && pinnedTiles.isNotEmpty()) {
+                    Text(
+                        text = ext.pinnedToolsTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("pinned_tools_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pinnedTiles.forEach { tile ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { onNavigate(tile.route) },
+                                leadingIcon = {
+                                    Icon(tile.icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(tile.title, maxLines = 1) },
+                                modifier = Modifier.testTag("pinned_chip_${tile.route}")
+                            )
+                        }
                     }
-                } else null
-            )
+                }
+            }
         }
 
-        items(modules.chunked(2).size) { rowIndex ->
-            val pair = modules.chunked(2)[rowIndex]
+        val filteredModules = if (moduleSearchQuery.isBlank()) {
+            modules
+        } else {
+            val q = moduleSearchQuery.trim()
+            modules.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.subtitle.contains(q, ignoreCase = true) ||
+                    it.route.contains(q, ignoreCase = true)
+            }
+        }
+
+        if (filteredModules.isEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth().testTag("home_modules_empty")) {
+                    Text(
+                        text = ext.noMatchingModules,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
+        items(filteredModules.chunked(2).size) { rowIndex ->
+            val pair = filteredModules.chunked(2)[rowIndex]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 pair.forEach { tile ->
+                    val isPinned = tile.route in profile.pinnedModules
                     Card(
                         modifier = Modifier
                             .weight(1f)
@@ -627,19 +811,36 @@ fun HomeScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.size(40.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = tile.icon,
+                                            contentDescription = tile.title,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onTogglePinModule(tile.route) },
+                                    modifier = Modifier.testTag("pin_toggle_${tile.route}")
+                                ) {
                                     Icon(
-                                        imageVector = tile.icon,
-                                        contentDescription = tile.title,
-                                        tint = MaterialTheme.colorScheme.primary
+                                        imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                        contentDescription = if (isPinned) "Unpin ${tile.title}" else "Pin ${tile.title}",
+                                        tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -647,14 +848,16 @@ fun HomeScreen(
                                 text = tile.title,
                                 style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 8.dp)
                             )
                             Text(
                                 text = tile.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 8.dp)
                             )
                         }
                     }

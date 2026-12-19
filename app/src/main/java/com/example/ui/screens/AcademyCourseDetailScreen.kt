@@ -73,6 +73,8 @@ import com.example.data.local.AcademyCertificateEntity
 import com.example.data.local.AcademyEnrollmentEntity
 import com.example.data.local.AcademyLessonStateEntity
 import com.example.data.local.AcademyQuizAttemptEntity
+import com.example.data.local.AppLanguage
+import com.example.i18n.AppStringsExtended
 import com.example.ui.components.AgriSubTopBar
 import com.example.ui.components.SafetyNoticeCard
 import com.example.ui.components.TagPill
@@ -101,6 +103,11 @@ fun AcademyCourseDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val ext = remember(defaultLanguageCode) {
+        val lang = AppLanguage.entries.firstOrNull { it.code.equals(defaultLanguageCode, ignoreCase = true) }
+            ?: AppLanguage.ENGLISH
+        AppStringsExtended.get(lang)
+    }
     val publishedLessons = remember(course) {
         course.lessons.filter { it.publicationStatus == "Published" }.ifEmpty { course.lessons }
     }
@@ -241,7 +248,7 @@ fun AcademyCourseDetailScreen(
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (enrollment == null) "Enrol in Course" else "Enrolled (${enrollment.status})")
+                                Text(if (enrollment == null) ext.enrollAction else "${ext.enrollAction} (${enrollment.status})")
                             }
                             OutlinedButton(
                                 onClick = { showQuizView = true },
@@ -249,7 +256,7 @@ fun AcademyCourseDetailScreen(
                             ) {
                                 Icon(Icons.Default.Quiz, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Course Quiz (${course.quiz.questions.size})")
+                                Text("${ext.courseQuizLabel} (${course.quiz.questions.size})")
                             }
                         }
                     }

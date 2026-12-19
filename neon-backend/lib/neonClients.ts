@@ -17,9 +17,10 @@ export function getAuthSecret(): string {
 
 export function getAuthBaseUrl(): string {
   return (
-    process.env.BETTER_AUTH_URL ||
     process.env.NEON_AUTH_BASE_URL ||
+    process.env.BETTER_AUTH_URL ||
     process.env.NEON_AUTH_URL ||
+    process.env.VITE_NEON_AUTH_URL ||
     ''
   ).replace(/\/$/, '');
 }

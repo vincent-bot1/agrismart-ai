@@ -20,6 +20,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const authBase = getAuthBaseUrl();
+  const authOrigin = (() => {
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    if (reqOrigin) return reqOrigin;
+    try {
+      return authBase ? new URL(authBase).origin : '';
+    } catch {
+      return '';
+    }
+  })();
+  const authJsonHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(authOrigin ? { Origin: authOrigin } : {}),
+  };
 
   if (req.method === 'GET') {
     const ctx = await resolveAuthContext(req);
@@ -88,7 +101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const resp = await fetch(`${authBase}/forget-password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authJsonHeaders,
         body: JSON.stringify({ email }),
       });
       if (!resp.ok) {
@@ -106,7 +119,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const resp = await fetch(`${authBase}/send-verification-email`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authJsonHeaders,
         body: JSON.stringify({ email }),
       });
       if (!resp.ok) {
@@ -132,7 +145,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const resp = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authJsonHeaders,
       body: JSON.stringify(payload),
     });
     const json = (await resp.json().catch(() => ({}))) as {
